@@ -1,0 +1,235 @@
+<!DOCTYPE html>
+<html lang="bn">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{ biz.name }}</title>
+<meta name="description" content="{{ (site.about or biz.name)[:160] }}">
+<meta property="og:title" content="{{ biz.name }}">
+<meta property="og:description" content="{{ (site.about or (biz.address or ''))[:160] }}">
+<meta name="theme-color" content="{{ color }}">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Hind+Siliguri:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+  :root { --c: {{ color }}; --ink: #1C1917; --muted: #6B645E; --line: #E7E2DA; --bg: #FAF8F5; }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  body { margin: 0; font-family: 'Hind Siliguri', 'Noto Sans Bengali', system-ui, sans-serif; color: var(--ink); background: var(--bg); line-height: 1.55; }
+  a { color: inherit; }
+  .wrap { max-width: 980px; margin: 0 auto; padding: 0 16px; }
+  header.hero { background: var(--c); color: #fff; padding: 28px 0 22px; }
+  .hero h1 { margin: 0; font-size: clamp(26px, 5vw, 38px); line-height: 1.2; }
+  .hero .sub { opacity: .9; margin: 6px 0 0; }
+  .contact { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; }
+  .pill { display: inline-flex; align-items: center; gap: 6px; padding: 8px 14px; border-radius: 999px; background: rgba(255,255,255,.16);
+          border: 1px solid rgba(255,255,255,.35); color: #fff; text-decoration: none; font-weight: 600; }
+  .pill.solid { background: #fff; color: var(--c); }
+  .about { background: #fff; border-bottom: 1px solid var(--line); padding: 14px 0; color: var(--muted); white-space: pre-line; }
+  .bar { display: flex; gap: 8px; margin: 18px 0 10px; }
+  .bar input { flex: 1; font: inherit; padding: 11px 14px; border: 1px solid var(--line); border-radius: 12px; background: #fff; }
+  .bar button { font: inherit; font-weight: 600; padding: 0 16px; border: 0; border-radius: 12px; background: var(--c); color: #fff; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 12px; padding-bottom: 120px; }
+  .card { background: #fff; border: 1px solid var(--line); border-radius: 14px; padding: 12px; display: flex; flex-direction: column; gap: 6px; }
+  .tile { aspect-ratio: 4 / 3; border-radius: 10px; display: grid; place-items: center; font-size: 34px; font-weight: 700;
+          color: var(--c); background: color-mix(in srgb, var(--c) 12%, #fff); }
+  .name { font-weight: 600; line-height: 1.3; }
+  .price { font-weight: 700; font-size: 18px; }
+  .price small { font-weight: 400; color: var(--muted); font-size: 13px; }
+  .out { color: #B91C1C; font-size: 13px; font-weight: 600; }
+  .add { margin-top: auto; font: inherit; font-weight: 700; padding: 8px; border-radius: 10px; border: 2px solid var(--c); background: #fff; color: var(--c); cursor: pointer; }
+  .add.in { background: var(--c); color: #fff; }
+  .add:disabled { border-color: var(--line); color: var(--muted); cursor: default; }
+  .empty { text-align: center; color: var(--muted); padding: 40px 0; }
+  .cartbar { position: fixed; left: 0; right: 0; bottom: 0; padding: 12px 16px calc(12px + env(safe-area-inset-bottom)); background: #fff;
+             border-top: 1px solid var(--line); box-shadow: 0 -6px 20px rgba(0,0,0,.06); }
+  .cartbar button { width: 100%; max-width: 980px; display: block; margin: 0 auto; font: inherit; font-size: 18px; font-weight: 700; padding: 14px;
+                    border: 0; border-radius: 12px; background: var(--c); color: #fff; cursor: pointer; }
+  dialog { border: 0; border-radius: 18px; padding: 0; width: min(560px, 96vw); max-height: 92vh; }
+  dialog::backdrop { background: rgba(0,0,0,.45); }
+  .sheet { padding: 18px; }
+  .sheet h2 { margin: 0 0 10px; }
+  .line { display: flex; align-items: center; gap: 8px; padding: 8px 0; border-bottom: 1px dashed var(--line); }
+  .line .n { flex: 1; }
+  .step { display: inline-flex; align-items: center; border: 1px solid var(--line); border-radius: 10px; }
+  .step button { font: inherit; font-size: 18px; width: 34px; height: 34px; border: 0; background: none; cursor: pointer; }
+  .step span { min-width: 28px; text-align: center; font-weight: 600; }
+  .total { display: flex; justify-content: space-between; font-weight: 700; font-size: 18px; margin: 12px 0; }
+  label { display: block; font-weight: 600; margin: 10px 0 4px; }
+  .sheet input, .sheet textarea { width: 100%; font: inherit; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; }
+  .hp { position: absolute; left: -9999px; width: 1px; height: 1px; overflow: hidden; }
+  .actions { display: flex; gap: 8px; margin-top: 16px; }
+  .actions button { flex: 1; font: inherit; font-weight: 700; padding: 13px; border-radius: 12px; cursor: pointer; border: 2px solid var(--c); }
+  .primary { background: var(--c); color: #fff; }
+  .ghost { background: #fff; color: var(--c); }
+  .err { color: #B91C1C; font-weight: 600; margin-top: 10px; }
+  .done { text-align: center; padding: 26px 18px; }
+  .done .big { font-size: 48px; }
+  .note { color: var(--muted); font-size: 14px; margin-top: 8px; }
+  footer { text-align: center; color: var(--muted); font-size: 13px; padding: 24px 0 140px; }
+  :focus-visible { outline: 3px solid #F59E0B; outline-offset: 2px; }
+</style>
+</head>
+<body>
+<header class="hero">
+  <div class="wrap">
+    <h1>{{ biz.name }}</h1>
+    {% if biz.address %}<p class="sub">📍 {{ biz.address }}</p>{% endif %}
+    {% if site.hours %}<p class="sub">🕘 {{ site.hours }}</p>{% endif %}
+    <div class="contact">
+      {% if site.phone %}<a class="pill solid" href="tel:{{ site.phone }}">📞 কল করুন</a>{% endif %}
+      {% if whatsapp %}<a class="pill" href="https://wa.me/{{ whatsapp }}" rel="noopener">💬 WhatsApp</a>{% endif %}
+    </div>
+  </div>
+</header>
+{% if site.about %}<div class="about"><div class="wrap">{{ site.about }}</div></div>{% endif %}
+
+<main class="wrap">
+  <form class="bar" method="get" action="{{ base }}/" role="search">
+    <input type="search" name="q" value="{{ q }}" placeholder="পণ্য খুঁজুন…" aria-label="পণ্য খুঁজুন">
+    <button type="submit">খুঁজুন</button>
+  </form>
+
+  {% if products %}
+  <div class="grid">
+    {% for p in products %}
+    <article class="card">
+      <div class="tile" aria-hidden="true">{{ p.name[:1] }}</div>
+      <div class="name">{{ p.name }}</div>
+      <div class="price">৳{{ p.sale_price|bn }} <small>/ {{ units.get(p.unit, p.unit) }}</small></div>
+      {% if p.stock_qty <= 0 %}<div class="out">স্টকে নেই</div>{% endif %}
+      {% if can_order %}
+      <button class="add" type="button" data-id="{{ p.id }}" {% if p.stock_qty <= 0 %}disabled{% endif %}>+ কার্টে নিন</button>
+      {% endif %}
+    </article>
+    {% endfor %}
+  </div>
+  {% else %}
+  <p class="empty">{% if q %}“{{ q }}” পাওয়া যায়নি{% else %}শীঘ্রই পণ্য যোগ হবে{% endif %}</p>
+  {% endif %}
+</main>
+
+<footer>
+  <a href="{{ main }}" rel="noopener">হিসাব খাতা</a> দিয়ে তৈরি
+</footer>
+
+{% if can_order %}
+<div class="cartbar" id="cartbar" hidden><button type="button" id="open-cart"></button></div>
+
+<dialog id="sheet" aria-labelledby="sheet-title">
+  <div class="sheet" id="cart-view">
+    <h2 id="sheet-title">আপনার অর্ডার</h2>
+    <div id="lines"></div>
+    <div class="total"><span>মোট</span><span id="total"></span></div>
+    <form id="order-form" novalidate>
+      <label for="f-name">আপনার নাম *</label>
+      <input id="f-name" name="customer_name" required maxlength="120" autocomplete="name">
+      <label for="f-phone">মোবাইল নম্বর *</label>
+      <input id="f-phone" name="phone" required inputmode="tel" placeholder="01XXXXXXXXX" autocomplete="tel">
+      <label for="f-address">ঠিকানা (ডেলিভারির জন্য)</label>
+      <input id="f-address" name="address" maxlength="300" autocomplete="street-address">
+      <label for="f-note">নোট</label>
+      <textarea id="f-note" name="note" rows="2" maxlength="500"></textarea>
+      <div class="hp" aria-hidden="true"><label>Website <input name="website" tabindex="-1" autocomplete="off"></label></div>
+      <p class="note">দাম ও ডেলিভারি দোকান ফোনে নিশ্চিত করবে। এখন কোনো টাকা দিতে হবে না।</p>
+      <p class="err" id="err" role="alert" hidden></p>
+      <div class="actions">
+        <button type="button" class="ghost" id="close">ফিরে যান</button>
+        <button type="submit" class="primary" id="send">অর্ডার পাঠান</button>
+      </div>
+    </form>
+  </div>
+  <div class="done" id="done-view" hidden>
+    <div class="big">✅</div>
+    <h2>অর্ডার পাঠানো হয়েছে</h2>
+    <p>অর্ডার নম্বর <strong id="done-no"></strong> · মোট <strong id="done-total"></strong></p>
+    <p class="note">{{ biz.name }} শীঘ্রই আপনাকে ফোন করবে।</p>
+    <div class="actions"><button type="button" class="primary" id="done-close">ঠিক আছে</button></div>
+  </div>
+</dialog>
+
+<script>
+(function () {
+  var CATALOG = {{ catalog_json|safe }};
+  var BASE = {{ base|tojson }};
+  var KEY = 'cart:' + location.host + BASE;
+  var BN = '০১২৩৪৫৬৭৮৯';
+  var byId = {}; CATALOG.forEach(function (p) { byId[p.id] = p; });
+  function bn(s) { return String(s).replace(/\d/g, function (d) { return BN[+d]; }); }
+  function money(n) {
+    var parts = (Math.round(n * 100) / 100).toFixed(2).split('.'), i = parts[0];
+    var last3 = i.slice(-3), rest = i.slice(0, -3).replace(/\B(?=(\d{2})+(?!\d))/g, ',');
+    return '৳' + bn((rest ? rest + ',' : '') + last3 + (parts[1] !== '00' ? '.' + parts[1] : ''));
+  }
+  var cart = {};
+  try { cart = JSON.parse(localStorage.getItem(KEY) || '{}'); } catch (e) {}
+  Object.keys(cart).forEach(function (id) { if (!byId[id] || !byId[id].stock) delete cart[id]; });
+  function save() { try { localStorage.setItem(KEY, JSON.stringify(cart)); } catch (e) {} }
+  function count() { return Object.keys(cart).reduce(function (s, k) { return s + cart[k]; }, 0); }
+  function total() { return Object.keys(cart).reduce(function (s, k) { return s + cart[k] * byId[k].price; }, 0); }
+
+  var sheet = document.getElementById('sheet');
+  function render() {
+    var n = count();
+    document.getElementById('cartbar').hidden = n === 0;
+    document.getElementById('open-cart').textContent = '🛒 ' + bn(n) + 'টি পণ্য · ' + money(total()) + ' — অর্ডার করুন';
+    document.querySelectorAll('.add').forEach(function (b) {
+      var q = cart[b.dataset.id];
+      if (b.disabled) return;
+      b.classList.toggle('in', !!q);
+      b.textContent = q ? '✓ কার্টে ' + bn(q) + 'টি' : '+ কার্টে নিন';
+    });
+    var lines = document.getElementById('lines'); lines.innerHTML = '';
+    Object.keys(cart).forEach(function (id) {
+      var p = byId[id], row = document.createElement('div');
+      row.className = 'line';
+      var name = document.createElement('div'); name.className = 'n';
+      name.textContent = p.name + ' — ' + money(p.price * cart[id]);
+      var step = document.createElement('div'); step.className = 'step';
+      var minus = document.createElement('button'); minus.type = 'button'; minus.textContent = '−'; minus.setAttribute('aria-label', 'কমান');
+      var qty = document.createElement('span'); qty.textContent = bn(cart[id]);
+      var plus = document.createElement('button'); plus.type = 'button'; plus.textContent = '+'; plus.setAttribute('aria-label', 'বাড়ান');
+      minus.onclick = function () { cart[id]--; if (cart[id] <= 0) delete cart[id]; save(); render(); if (!count()) sheet.close(); };
+      plus.onclick = function () { cart[id]++; save(); render(); };
+      step.append(minus, qty, plus); row.append(name, step); lines.append(row);
+    });
+    document.getElementById('total').textContent = money(total());
+  }
+  document.querySelectorAll('.add').forEach(function (b) {
+    b.addEventListener('click', function () { var id = b.dataset.id; cart[id] = (cart[id] || 0) + 1; save(); render(); });
+  });
+  document.getElementById('open-cart').onclick = function () {
+    document.getElementById('cart-view').hidden = false; document.getElementById('done-view').hidden = true; sheet.showModal();
+  };
+  document.getElementById('close').onclick = function () { sheet.close(); };
+  document.getElementById('done-close').onclick = function () { sheet.close(); };
+
+  var form = document.getElementById('order-form'), err = document.getElementById('err'), send = document.getElementById('send');
+  try { var saved = JSON.parse(localStorage.getItem('buyer') || '{}'); ['customer_name', 'phone', 'address'].forEach(function (k) { if (saved[k]) form[k].value = saved[k]; }); } catch (e) {}
+  form.addEventListener('submit', function (e) {
+    e.preventDefault(); err.hidden = true;
+    var body = { customer_name: form.customer_name.value.trim(), phone: form.phone.value.trim(),
+      address: form.address.value.trim() || null, note: form.note.value.trim() || null, website: form.website.value || null,
+      items: Object.keys(cart).map(function (id) { return { product_id: +id, qty: cart[id] }; }) };
+    if (!body.customer_name || !body.phone) { err.textContent = 'নাম ও মোবাইল নম্বর দিন'; err.hidden = false; return; }
+    send.disabled = true; send.textContent = 'পাঠানো হচ্ছে…';
+    fetch(BASE + '/order', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+      .then(function (r) { return r.json().then(function (d) { return { ok: r.ok, d: d }; }); })
+      .then(function (res) {
+        if (!res.ok) throw new Error(typeof res.d.detail === 'string' ? res.d.detail : 'অর্ডার পাঠানো যায়নি, আবার চেষ্টা করুন');
+        try { localStorage.setItem('buyer', JSON.stringify({ customer_name: body.customer_name, phone: body.phone, address: body.address })); } catch (x) {}
+        document.getElementById('done-no').textContent = '#' + bn(res.d.order_no);
+        document.getElementById('done-total').textContent = money(+res.d.total);
+        cart = {}; save(); render(); form.note.value = '';
+        document.getElementById('cart-view').hidden = true; document.getElementById('done-view').hidden = false;
+        if (!sheet.open) sheet.showModal();
+      })
+      .catch(function (x) { err.textContent = x.message || 'ইন্টারনেট সংযোগ দেখুন'; err.hidden = false; })
+      .then(function () { send.disabled = false; send.textContent = 'অর্ডার পাঠান'; });
+  });
+  render();
+})();
+</script>
+{% endif %}
+</body>
+</html>

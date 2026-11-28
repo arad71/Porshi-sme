@@ -1,3 +1,12 @@
+{
+	# Shop websites (<slug>.DOMAIN and shops' own domains) get certificates on first visit.
+	# Caddy first asks the API whether the hostname belongs to a real, enabled shop.
+	on_demand_tls {
+		ask http://api:8000/api/public/tls-check
+	}
+}
+
+# Main site: landing page, web app, API
 {$DOMAIN} {
 	encode zstd gzip
 	header {
@@ -7,4 +16,22 @@
 		-Server
 	}
 	reverse_proxy web:80
+}
+
+# Every other hostname: shop websites
+https:// {
+	tls {
+		on_demand
+	}
+	encode zstd gzip
+	header {
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		-Server
+	}
+	reverse_proxy web:80
+}
+
+http:// {
+	redir https://{host}{uri} permanent
 }

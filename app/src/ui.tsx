@@ -1,7 +1,7 @@
 import { useFocusEffect } from 'expo-router';
 import { ReactNode, useCallback, useState } from 'react';
 import {
-  ActivityIndicator, Alert, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput,
+  ActivityIndicator, Alert, Platform, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput,
   TextInputProps, View, ViewStyle,
 } from 'react-native';
 
@@ -73,6 +73,20 @@ export function Field({ label, ...props }: TextInputProps & { label: string }) {
       <Text style={s.label}>{label}</Text>
       <TextInput placeholderTextColor={colors.muted} {...props} style={[s.input, props.style]} />
     </View>
+  );
+}
+
+export function Toggle({ label, value, onChange, hint }: { label: string; value: boolean; onChange: (v: boolean) => void; hint?: string }) {
+  return (
+    <Pressable onPress={() => onChange(!value)} accessibilityRole="switch" accessibilityState={{ checked: value }}
+      style={{ flexDirection: 'row', alignItems: 'center', paddingVertical: 8, gap: 12, marginBottom: 6 }}>
+      <View style={{ flex: 1 }}>
+        <Text style={s.label}>{label}</Text>
+        {hint ? <Text style={s.muted}>{hint}</Text> : null}
+      </View>
+      <Switch value={value} onValueChange={onChange} trackColor={{ true: colors.primary, false: colors.border }}
+        thumbColor="#fff" {...(Platform.OS === 'web' ? { activeThumbColor: '#fff' } : {})} />
+    </Pressable>
   );
 }
 

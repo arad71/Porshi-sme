@@ -4,9 +4,28 @@ map $http_x_forwarded_proto $fwd_proto {
   ""      $scheme;
 }
 
+# This file is a template: the nginx image replaces ${MAIN_DOMAIN} at start-up (see docker-compose.yml).
+
+# Shop websites: <slug>.${MAIN_DOMAIN} and shops' own domains -> storefront pages rendered by the API
+server {
+  listen 80 default_server;
+  server_name _;
+  client_max_body_size 1m;
+  gzip on;
+  gzip_types text/css application/javascript application/json;
+
+  location / {
+    proxy_pass http://api:8000/_site/;
+    proxy_set_header Host $host;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-Proto $fwd_proto;
+  }
+}
+
+# Main site: landing page, web app, downloads, API
 server {
   listen 80;
-  server_name _;
+  server_name ${MAIN_DOMAIN} localhost 127.0.0.1;
   root /usr/share/nginx/html;
   client_max_body_size 5m;
 
@@ -15,6 +34,14 @@ server {
 
   # API
   location /api/ {
+    proxy_pass http://api:8000;
+    proxy_set_header Host $host;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-Proto $fwd_proto;
+  }
+
+  # Shop websites by path: ${MAIN_DOMAIN}/s/<slug>/ (works before DNS for subdomains is set up)
+  location /s/ {
     proxy_pass http://api:8000;
     proxy_set_header Host $host;
     proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;

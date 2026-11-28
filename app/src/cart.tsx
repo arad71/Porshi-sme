@@ -26,7 +26,7 @@ export function useCart(priceOf: (p: Product) => number) {
   const total = useMemo(() => lines.reduce((sum, l) => sum + parseNum(l.qty) * parseNum(l.price), 0), [lines]);
   const payload = () =>
     lines.filter((l) => parseNum(l.qty) > 0).map((l) => ({ product_id: l.product.id, qty: parseNum(l.qty), price: parseNum(l.price) }));
-  return { lines, add, update, remove, total, payload, clear: () => setLines([]) };
+  return { lines, add, update, remove, total, payload, clear: () => setLines([]), fill: (ls: Line[]) => setLines(ls) };
 }
 
 export function ProductPicker({ onPick }: { onPick: (p: Product) => void }) {

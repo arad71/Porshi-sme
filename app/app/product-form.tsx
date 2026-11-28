@@ -4,7 +4,7 @@ import { View } from 'react-native';
 
 import { api, Product } from '../src/api';
 import { parseNum, useI18n } from '../src/i18n';
-import { Button, Card, Chips, Field, Muted, notify, Screen, useErrorMessage } from '../src/ui';
+import { Button, Card, Chips, Field, Muted, notify, Screen, Toggle, useErrorMessage } from '../src/ui';
 
 const UNITS = ['pcs', 'kg', 'litre', 'metre', 'feet', 'box', 'bag', 'dozen'];
 
@@ -14,6 +14,7 @@ export default function ProductForm() {
   const { id } = useLocalSearchParams<{ id?: string }>();
   const [f, setF] = useState({ name: '', sku: '', unit: 'pcs', cost_price: '', sale_price: '', stock_qty: '', low_stock_threshold: '' });
   const [stock, setStock] = useState<number | null>(null);
+  const [online, setOnline] = useState(true);
   const [adjust, setAdjust] = useState('');
   const [busy, setBusy] = useState(false);
   const set = (k: keyof typeof f) => (v: string) => setF((x) => ({ ...x, [k]: v }));
@@ -24,6 +25,7 @@ export default function ProductForm() {
       const p = ps.find((x) => String(x.id) === id);
       if (!p) return;
       setStock(Number(p.stock_qty));
+      setOnline(p.show_online !== false);
       setF({
         name: p.name, sku: p.sku ?? '', unit: p.unit, cost_price: String(Number(p.cost_price)),
         sale_price: String(Number(p.sale_price)), stock_qty: '', low_stock_threshold: String(Number(p.low_stock_threshold)),
@@ -34,6 +36,7 @@ export default function ProductForm() {
   const body = () => ({
     name: f.name.trim(), sku: f.sku || null, unit: f.unit, cost_price: parseNum(f.cost_price),
     sale_price: parseNum(f.sale_price), stock_qty: parseNum(f.stock_qty), low_stock_threshold: parseNum(f.low_stock_threshold),
+    show_online: online,
   });
 
   const run = async (fn: () => Promise<unknown>) => {
@@ -67,6 +70,7 @@ export default function ProductForm() {
         </View>
         {!id && <Field label={t.openingStock} value={f.stock_qty} onChangeText={set('stock_qty')} keyboardType="decimal-pad" />}
         <Field label={t.lowStockAlert} value={f.low_stock_threshold} onChangeText={set('low_stock_threshold')} keyboardType="decimal-pad" />
+        <Toggle label={t.showOnline} value={online} onChange={setOnline} />
         <Button title={t.save} onPress={save} loading={busy} />
       </Card>
       {id && (

@@ -80,6 +80,7 @@ class MemberOut(BaseModel):
 # ---------- products ----------
 class ProductIn(BaseModel):
     name: str = Field(min_length=1)
+    show_online: bool = True
     sku: str | None = None
     unit: str = "pcs"
     cost_price: Decimal = Field(default=Decimal(0), ge=0)
@@ -98,6 +99,7 @@ class ProductOut(ORM):
     stock_qty: Decimal
     low_stock_threshold: Decimal
     active: bool
+    show_online: bool = True
 
 
 class StockAdjustIn(BaseModel):
@@ -147,6 +149,7 @@ class LineIn(BaseModel):
 
 class SaleIn(BaseModel):
     client_ref: str | None = Field(default=None, max_length=40)
+    order_id: int | None = None  # online order this sale fulfils (marked completed)
     customer_id: int | None = None
     items: list[LineIn] = Field(min_length=1)
     discount: Decimal = Field(default=Decimal(0), ge=0)
@@ -249,6 +252,7 @@ class DashboardOut(BaseModel):
     receivables: Decimal
     payables: Decimal
     low_stock_count: int
+    new_orders: int = 0
     last_7_days: list[DayPoint]
     top_products: list[TopProduct]
 
@@ -269,3 +273,63 @@ class SmsLogOut(ORM):
     message: str
     status: str
     created_at: datetime
+
+
+# ---------- shop website ----------
+class SiteIn(BaseModel):
+    slug: str = Field(min_length=3, max_length=40)
+    custom_domain: str | None = Field(default=None, max_length=253)
+    enabled: bool = True
+    accept_orders: bool = True
+    about: str | None = Field(default=None, max_length=1000)
+    phone: str | None = Field(default=None, max_length=20)
+    whatsapp: str | None = Field(default=None, max_length=20)
+    hours: str | None = Field(default=None, max_length=120)
+    color: str = "teal"
+
+
+class SiteOut(SiteIn):
+    url: str
+    custom_url: str | None
+    server_ip_hint: str | None = None
+
+
+# ---------- online orders ----------
+class OrderLineIn(BaseModel):
+    product_id: int
+    qty: Decimal = Field(gt=0, le=10000)
+
+
+class PublicOrderIn(BaseModel):
+    customer_name: str = Field(min_length=1, max_length=120)
+    phone: str = Field(min_length=6, max_length=20)
+    address: str | None = Field(default=None, max_length=300)
+    note: str | None = Field(default=None, max_length=500)
+    items: list[OrderLineIn] = Field(min_length=1, max_length=50)
+    website: str | None = None  # honeypot: real customers never fill this hidden field
+
+
+class OrderItemOut(ORM):
+    product_id: int
+    product_name: str
+    qty: Decimal
+    unit_price: Decimal
+    line_total: Decimal
+
+
+class OrderOut(ORM):
+    id: int
+    order_no: int
+    customer_name: str
+    phone: str
+    address: str | None
+    note: str | None
+    total: Decimal
+    status: str
+    sale_id: int | None
+    created_at: datetime
+    items: list[OrderItemOut]
+
+
+class OrderStatusIn(BaseModel):
+    status: str = Field(pattern="^(accepted|rejected|new)$")

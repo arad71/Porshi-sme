@@ -205,3 +205,125 @@ def test_backfill_existing_accounts():
         assert db.query(Membership).filter_by(user_id=u.id, business_id=b.id, role="owner").count() == 1
     r = TestClient(app).post("/api/auth/login", json={"phone": "01799000001", "password": "oldpass1"})
     assert r.status_code == 200 and r.json()["user"]["shops"][0]["name"] == "Old shop"
+
+
+# ---------------- shop websites & online orders ----------------
+def _site(c, **kw):
+    body = {"slug": "rahim-hardware", "about": "সব ধরনের ইলেকট্রিক মাল", "phone": "01711000030",
+            "whatsapp": "01711000030", "hours": "সকাল ৯টা – রাত ১০টা", "color": "blue"} | kw
+    return c.put("/api/site", json=body)
+
+
+def test_shop_website_and_orders():
+    from app.config import settings
+    settings.main_domain = "dokan.porshi.tech"
+    from app.routers import storefront
+    storefront._hits.clear()
+
+    c = make_client("01711000030")
+    bulb = c.post("/api/products", json={"name": "এলইডি বাল্ব", "sale_price": 150, "stock_qty": 20}).json()
+    hidden = c.post("/api/products", json={"name": "Internal", "sale_price": 1, "stock_qty": 5, "show_online": False}).json()
+    empty = c.post("/api/products", json={"name": "সিমেন্ট", "sale_price": 550, "stock_qty": 0}).json()
+
+    assert c.get("/api/site").json() is None
+    assert c.get("/api/site/slug-check?slug=Rahim Hardware").json()["slug"] == "rahim-hardware"
+    assert _site(c, slug="www").status_code == 400                      # reserved
+    assert _site(c, slug="ab").status_code == 422                       # too short
+    assert _site(c, custom_domain="x.dokan.porshi.tech").status_code == 400
+    r = _site(c, custom_domain="https://WWW.RahimHardware.com/shop")
+    assert r.status_code == 200, r.text
+    site = r.json()
+    assert site["url"] == "https://rahim-hardware.dokan.porshi.tech"
+    assert site["custom_domain"] == "rahimhardware.com"
+
+    other = make_client("01711000031")
+    assert other.get("/api/site/slug-check?slug=rahim-hardware").json()["available"] is False
+    assert _site(other).status_code == 400
+
+    pub = TestClient(app)
+    # the same shop is reachable three ways
+    for host in ("rahim-hardware.dokan.porshi.tech", "rahimhardware.com", "www.rahimhardware.com", "RahimHardware.com:443"):
+        page = pub.get("/_site/", headers={"host": host})
+        assert page.status_code == 200 and "এলইডি বাল্ব" in page.text, host
+        assert "Internal" not in page.text and "স্টকে নেই" in page.text
+    assert pub.get("/s/rahim-hardware/").status_code == 200
+    assert pub.get("/_site/", headers={"host": "nobody.dokan.porshi.tech"}).status_code == 404
+    assert "<script>alert" not in pub.get("/s/rahim-hardware/?q=<script>alert(1)</script>").text  # escaped
+
+    # Caddy certificate check: only real shop hostnames
+    assert pub.get("/api/public/tls-check?domain=rahim-hardware.dokan.porshi.tech").status_code == 200
+    assert pub.get("/api/public/tls-check?domain=rahimhardware.com").status_code == 200
+    assert pub.get("/api/public/tls-check?domain=www.rahimhardware.com").status_code == 200
+    assert pub.get("/api/public/tls-check?domain=evil.example.com").status_code == 404
+
+    # ordering: price always from server
+    order = {"customer_name": "সালমা", "phone": "+8801911223344", "address": "থানাপাড়া",
+             "items": [{"product_id": bulb["id"], "qty": 2}, {"product_id": bulb["id"], "qty": 1}]}
+    r = pub.post("/s/rahim-hardware/order", json=order)
+    assert r.status_code == 200, r.text
+    assert r.json()["order_no"] == 1 and float(r.json()["total"]) == 450
+    bad = [
+        order | {"phone": "0123456789"},
+        order | {"items": [{"product_id": hidden["id"], "qty": 1}]},
+        order | {"items": [{"product_id": empty["id"], "qty": 1}]},
+    ]
+    for b in bad:
+        assert pub.post("/s/rahim-hardware/order", json=b).status_code == 400
+    other_p = other.post("/api/products", json={"name": "X", "sale_price": 1, "stock_qty": 1}).json()
+    assert pub.post("/s/rahim-hardware/order", json=order | {"items": [{"product_id": other_p["id"], "qty": 1}]}).status_code == 400
+    # honeypot: looks fine to the bot, nothing stored
+    assert pub.post("/s/rahim-hardware/order", json=order | {"website": "http://spam"}).json()["order_no"] == 0
+
+    # shop sees the order
+    assert c.get("/api/dashboard").json()["new_orders"] == 1
+    orders = c.get("/api/orders").json()
+    assert len(orders) == 1 and orders[0]["phone"] == "01911223344" and len(orders[0]["items"]) == 1
+    assert float(orders[0]["items"][0]["qty"]) == 3
+    assert other.get("/api/orders").json() == []
+    oid = orders[0]["id"]
+    assert c.post(f"/api/orders/{oid}/status", json={"status": "accepted"}).json()["status"] == "accepted"
+
+    # turn it into a sale
+    s = c.post("/api/sales", json={"order_id": oid, "items": [{"product_id": bulb["id"], "qty": 3}]})
+    assert s.status_code == 200, s.text
+    o = c.get(f"/api/orders/{oid}").json()
+    assert o["status"] == "completed" and o["sale_id"] == s.json()["id"]
+    assert c.post("/api/sales", json={"order_id": oid, "items": [{"product_id": bulb["id"], "qty": 1}]}).status_code == 400
+    assert c.get("/api/dashboard").json()["new_orders"] == 0
+
+    # rate limit per IP
+    for i in range(10):
+        last = pub.post("/s/rahim-hardware/order", json=order | {"items": [{"product_id": bulb["id"], "qty": 1}]})
+    assert last.status_code == 429
+
+    # orders off / site off
+    _site(c, accept_orders=False)
+    assert pub.post("/s/rahim-hardware/order", json=order).status_code == 400
+    assert "কার্টে নিন" not in pub.get("/s/rahim-hardware/").text
+    _site(c, enabled=False)
+    assert pub.get("/s/rahim-hardware/").status_code == 404
+    assert pub.get("/api/public/tls-check?domain=rahim-hardware.dokan.porshi.tech").status_code == 404
+
+
+def test_staff_cannot_change_website():
+    owner = make_client("01711000040")
+    owner.post("/api/auth/staff", json={"name": "S", "phone": "01722000040", "password": "staff123"})
+    s = TestClient(app)
+    tok = s.post("/api/auth/login", json={"phone": "01722000040", "password": "staff123"}).json()["access_token"]
+    s.headers["Authorization"] = f"Bearer {tok}"
+    assert _site(s, slug="staff-shop").status_code == 403
+    assert s.get("/api/orders").status_code == 200  # but can handle orders
+
+
+def test_add_column_to_existing_database():
+    """A database made before show_online existed gets the column added on startup."""
+    import sqlalchemy as sa
+    from app.migrations import ensure_columns
+    eng = sa.create_engine("sqlite://")
+    with eng.begin() as conn:
+        conn.execute(sa.text("CREATE TABLE products (id INTEGER PRIMARY KEY, name VARCHAR)"))
+        conn.execute(sa.text("INSERT INTO products (name) VALUES ('old')"))
+    assert ensure_columns(eng) == ["products.show_online"]
+    assert ensure_columns(eng) == []
+    with eng.begin() as conn:
+        assert conn.execute(sa.text("SELECT show_online FROM products")).scalar() in (1, True)

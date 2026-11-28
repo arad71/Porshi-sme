@@ -77,7 +77,7 @@ export interface User { id: number; name: string; phone: string; role: string; b
 export interface Member { user_id: number; name: string; phone: string; role: string }
 export interface Product {
   id: number; name: string; sku: string | null; unit: string;
-  cost_price: Num; sale_price: Num; stock_qty: Num; low_stock_threshold: Num; active: boolean;
+  cost_price: Num; sale_price: Num; stock_qty: Num; low_stock_threshold: Num; active: boolean; show_online?: boolean;
 }
 export interface Party { id: number; name: string; phone: string | null; address: string | null; balance: Num }
 export interface Payment { id: number; amount: Num; method: string; note: string | null; payment_date: string }
@@ -91,7 +91,18 @@ export interface Expense { id: number; category: string; amount: Num; note: stri
 export interface Dashboard {
   today_sales: Num; today_expenses: Num; today_collected: Num;
   month_sales: Num; month_expenses: Num; month_gross_profit: Num;
-  receivables: Num; payables: Num; low_stock_count: number;
+  receivables: Num; payables: Num; low_stock_count: number; new_orders?: number;
   last_7_days: { day: string; sales: Num }[];
   top_products: { product_id: number; name: string; qty: Num; revenue: Num }[];
+}
+
+export interface Site {
+  slug: string; custom_domain: string | null; enabled: boolean; accept_orders: boolean;
+  about: string | null; phone: string | null; whatsapp: string | null; hours: string | null; color: string;
+  url: string; custom_url: string | null; server_ip_hint: string | null;
+}
+export interface OrderItem { product_id: number; product_name: string; qty: Num; unit_price: Num; line_total: Num }
+export interface Order {
+  id: number; order_no: number; customer_name: string; phone: string; address: string | null; note: string | null;
+  total: Num; status: 'new' | 'accepted' | 'rejected' | 'completed'; sale_id: number | null; created_at: string; items: OrderItem[];
 }

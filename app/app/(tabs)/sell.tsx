@@ -1,8 +1,8 @@
-import { router } from 'expo-router';
-import { useState } from 'react';
+import { router, useLocalSearchParams } from 'expo-router';
+import { useEffect, useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
 
-import { api, ApiError, Party, Sale } from '../../src/api';
+import { api, ApiError, Order, Party, Product, Sale } from '../../src/api';
 import { CartLines, ProductPicker, useCart } from '../../src/cart';
 import { parseNum, useI18n } from '../../src/i18n';
 import { cachedGet, localDate, newClientRef, SaleBody, useSync } from '../../src/offline';
@@ -22,6 +22,30 @@ export default function Sell() {
   const [paid, setPaid] = useState('');
   const [busy, setBusy] = useState(false);
   const [pickerKey, setPickerKey] = useState(0); // remount picker so stock figures refresh after a sale
+  const [fromOrder, setFromOrder] = useState<Order | null>(null);
+  const params = useLocalSearchParams<{ order?: string }>();
+  const { num } = useI18n();
+
+  // "Make sale from this order": fill the cart and customer from an online order
+  useEffect(() => {
+    if (!params.order) return;
+    (async () => {
+      const o = await api.get<Order>(`/orders/${params.order}`);
+      const products = await cachedGet<Product[]>('/products');
+      cart.fill(o.items.flatMap((i) => {
+        const product = products.find((p) => p.id === i.product_id);
+        return product ? [{ product, qty: String(Number(i.qty)), price: String(Number(i.unit_price)) }] : [];
+      }));
+      const list = await cachedGet<Party[]>('/customers');
+      const last10 = o.phone.replace(/\D/g, '').slice(-10);
+      let c = list.find((x) => x.phone && x.phone.replace(/\D/g, '').endsWith(last10));
+      if (!c) c = await api.post<Party>('/customers', { name: o.customer_name, phone: o.phone, address: o.address });
+      setCustomer(c);
+      setFromOrder(o);
+      router.setParams({ order: undefined });
+    })().catch((e) => notify(err(e)));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [params.order]);
 
   const total = Math.max(0, cart.total - parseNum(discount));
   const paidNum = paid === '' ? total : parseNum(paid);
@@ -32,10 +56,10 @@ export default function Sell() {
     if (items.length === 0) return notify(t.emptyCart);
     if (due > 0 && !customer) return notify(t.chooseCustomer);
     setBusy(true);
-    const reset = () => { cart.clear(); setDiscount(''); setPaid(''); setCustomer(null); setPickerKey((k) => k + 1); };
+    const reset = () => { cart.clear(); setDiscount(''); setPaid(''); setCustomer(null); setFromOrder(null); setPickerKey((k) => k + 1); };
     // client_ref lets the server ignore duplicates if this request is retried later from the offline queue
     const body: SaleBody = {
-      client_ref: newClientRef(), customer_id: customer?.id ?? null, sale_date: localDate(),
+      client_ref: newClientRef(), customer_id: customer?.id ?? null, sale_date: localDate(), order_id: fromOrder?.id ?? null,
       items, discount: parseNum(discount), paid: paid === '' ? null : Math.round(paidNum * 100) / 100,
     };
     try {
@@ -60,6 +84,12 @@ export default function Sell() {
   return (
     <Screen>
       <SyncBanner />
+      {fromOrder && (
+        <Card style={{ backgroundColor: colors.primarySoft }}>
+          <Row left={`🛍 ${t.fromOrder} #${num(fromOrder.order_no)} · ${fromOrder.customer_name}`} sub={t.checkTip} right="✕"
+            onPress={() => { cart.clear(); setCustomer(null); setFromOrder(null); }} />
+        </Card>
+      )}
       <ProductPicker key={pickerKey} onPick={cart.add} />
       <Card>
         <H>{t.cart}</H>

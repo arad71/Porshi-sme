@@ -59,6 +59,7 @@ class Product(Base):
     stock_qty: Mapped[Decimal] = mapped_column(Qty, default=0)
     low_stock_threshold: Mapped[Decimal] = mapped_column(Qty, default=0)
     active: Mapped[bool] = mapped_column(Boolean, default=True)
+    show_online: Mapped[bool] = mapped_column(Boolean, default=True, server_default="1")  # listed on shop website
 
 
 class Customer(Base):
@@ -172,3 +173,48 @@ class SmsLog(Base):
     status: Mapped[str] = mapped_column(String(20))  # sent | failed
     provider_response: Mapped[str | None] = mapped_column(String(500))
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), index=True)
+
+
+class ShopSite(Base):
+    """A shop's public website: <slug>.<main domain>, optionally the shop's own domain too."""
+    __tablename__ = "shop_sites"
+    business_id: Mapped[int] = mapped_column(ForeignKey("businesses.id"), primary_key=True)
+    slug: Mapped[str] = mapped_column(String(40), unique=True, index=True)
+    custom_domain: Mapped[str | None] = mapped_column(String(253), unique=True, index=True)
+    enabled: Mapped[bool] = mapped_column(Boolean, default=True)
+    accept_orders: Mapped[bool] = mapped_column(Boolean, default=True)
+    about: Mapped[str | None] = mapped_column(String(1000))
+    phone: Mapped[str | None] = mapped_column(String(20))
+    whatsapp: Mapped[str | None] = mapped_column(String(20))
+    hours: Mapped[str | None] = mapped_column(String(120))
+    color: Mapped[str] = mapped_column(String(20), default="teal")
+    updated_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), onupdate=func.now())
+    business: Mapped[Business] = relationship()
+
+
+class OnlineOrder(Base):
+    __tablename__ = "online_orders"
+    __table_args__ = (UniqueConstraint("business_id", "order_no", name="uq_online_order_no"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    business_id: Mapped[int] = mapped_column(ForeignKey("businesses.id"), index=True)
+    order_no: Mapped[int] = mapped_column(Integer)
+    customer_name: Mapped[str] = mapped_column(String(120))
+    phone: Mapped[str] = mapped_column(String(20))
+    address: Mapped[str | None] = mapped_column(String(300))
+    note: Mapped[str | None] = mapped_column(String(500))
+    total: Mapped[Decimal] = mapped_column(Money)
+    status: Mapped[str] = mapped_column(String(20), default="new", index=True)  # new|accepted|rejected|completed
+    sale_id: Mapped[int | None] = mapped_column(ForeignKey("sales.id"))
+    created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), index=True)
+    items: Mapped[list["OnlineOrderItem"]] = relationship(cascade="all, delete-orphan")
+
+
+class OnlineOrderItem(Base):
+    __tablename__ = "online_order_items"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    order_id: Mapped[int] = mapped_column(ForeignKey("online_orders.id"), index=True)
+    product_id: Mapped[int] = mapped_column(ForeignKey("products.id"))
+    product_name: Mapped[str] = mapped_column(String(200))
+    qty: Mapped[Decimal] = mapped_column(Qty)
+    unit_price: Mapped[Decimal] = mapped_column(Money)
+    line_total: Mapped[Decimal] = mapped_column(Money)

@@ -43,7 +43,7 @@ export async function clearCache() {
 
 // ---------------- queue ----------------
 export interface SaleBody {
-  client_ref: string; customer_id: number | null; sale_date: string; discount: number; paid: number | null; // null = paid in full
+  client_ref: string; customer_id: number | null; order_id?: number | null; sale_date: string; discount: number; paid: number | null; // null = paid in full
   items: { product_id: number; qty: number; price: number }[];
 }
 export interface QueuedSale {

@@ -19,6 +19,8 @@ services:
       DATABASE_URL: postgresql+psycopg://sme:${DB_PASSWORD:-sme}@db:5432/sme
       JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET in .env}
       CORS_ORIGINS: ${CORS_ORIGINS:-*}
+      MAIN_DOMAIN: ${DOMAIN:-localhost}
+      SERVER_IP: ${SERVER_IP:-}
       SMS_PROVIDER: ${SMS_PROVIDER:-console}
       SMS_HTTP_URL: ${SMS_HTTP_URL:-}
       SMS_API_KEY: ${SMS_API_KEY:-}
@@ -37,6 +39,8 @@ services:
     build:
       context: .
       dockerfile: web/Dockerfile
+    environment:
+      MAIN_DOMAIN: ${DOMAIN:-localhost}
     depends_on:
       - api
     ports:

@@ -13,7 +13,9 @@ ENV EXPO_PUBLIC_API_URL=/api
 RUN npx expo export --platform web
 
 FROM nginx:alpine
-COPY web/nginx.conf /etc/nginx/conf.d/default.conf
+# nginx's entrypoint fills in ${MAIN_DOMAIN} and writes /etc/nginx/conf.d/default.conf
+RUN rm -f /etc/nginx/conf.d/default.conf
+COPY web/default.conf.template /etc/nginx/templates/default.conf.template
 COPY website/ /usr/share/nginx/html/
 COPY --from=build /src/app/dist /usr/share/nginx/html/app
 EXPOSE 80

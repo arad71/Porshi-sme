@@ -73,6 +73,19 @@ elif [ -n "$SERVER_IP" ] && [ "$DNS_IP" != "$SERVER_IP" ]; then
   DNS_OK=0
   warn "$DOMAIN points to $DNS_IP, not this server ($SERVER_IP). Fix the A record (Cloudflare: set to 'DNS only' / grey cloud)."
 fi
+[ -n "$SERVER_IP" ] && set_env SERVER_IP "$SERVER_IP"
+
+# shop websites live at <shop>.$DOMAIN, which needs a wildcard record
+PROBE="dns-check-$RANDOM.$DOMAIN"
+WILD_IP="$(getent ahostsv4 "$PROBE" | awk 'NR==1{print $1}' || true)"
+if [ -z "$WILD_IP" ]; then
+  warn "Shop websites need a wildcard DNS record:  *.${DOMAIN%%.*}  ->  ${SERVER_IP:-<server IP>}   (type A)"
+  warn "Until then shop sites still work at https://$DOMAIN/s/<shop-name>/"
+elif [ -n "$SERVER_IP" ] && [ "$WILD_IP" != "$SERVER_IP" ]; then
+  warn "*.$DOMAIN points to $WILD_IP, not this server ($SERVER_IP)"
+else
+  echo "    *.$DOMAIN : $WILD_IP (shop websites OK)"
+fi
 
 # ---------------------------------------------------------------- 4. local port
 port_busy() { ss -ltnH "sport = :$1" 2>/dev/null | grep -q . ; }
@@ -136,11 +149,15 @@ if [ "$MODE" = proxy ]; then
   cat <<EOF
 
 Your server already has a web server on port 80/443. Add this site to it, then reload it.
+NOTE: shop websites (<shop>.$DOMAIN and shops' own domains) need a certificate per hostname.
+Caddy does this automatically, so letting this script's Caddy own ports 80/443 is strongly
+recommended. With your own nginx you'd need a wildcard certificate (certbot DNS plugin) and to
+add every custom shop domain by hand.
 
   --- nginx (e.g. /etc/nginx/sites-available/$DOMAIN) ---
   server {
       listen 80;
-      server_name $DOMAIN;
+      server_name $DOMAIN *.$DOMAIN;
       client_max_body_size 5m;
       location / {
           proxy_pass http://127.0.0.1:$PORT;
@@ -156,6 +173,11 @@ Your server already has a web server on port 80/443. Add this site to it, then r
   $DOMAIN {
       reverse_proxy 127.0.0.1:$PORT
   }
+  https:// {
+      tls { on_demand }
+      reverse_proxy 127.0.0.1:$PORT
+  }
+  # plus in the global options block:  on_demand_tls { ask http://127.0.0.1:$PORT/api/public/tls-check }
   then:  systemctl reload caddy
 
 EOF

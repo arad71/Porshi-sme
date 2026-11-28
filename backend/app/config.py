@@ -9,6 +9,9 @@ class Settings(BaseSettings):
     jwt_algorithm: str = "HS256"
     access_token_minutes: int = 60 * 24 * 30  # 30 days: shopkeepers shouldn't re-login daily
     cors_origins: str = "*"
+    # main site domain; shop websites live at <slug>.<main_domain> (and optionally their own domain)
+    main_domain: str = "localhost"
+    server_ip: str = ""  # shown to shop owners when they connect their own domain
 
     # SMS gateway. "console" just logs (development). "http" posts to a Bangladeshi bulk-SMS gateway.
     sms_provider: str = "console"

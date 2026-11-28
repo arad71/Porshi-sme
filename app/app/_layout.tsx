@@ -34,6 +34,9 @@ function RootStack() {
         <Stack.Screen name="sync" options={{ title: t.offlineQueue }} />
         <Stack.Screen name="shops" options={{ title: t.myShops }} />
         <Stack.Screen name="staff" options={{ title: t.staff }} />
+        <Stack.Screen name="website" options={{ title: t.myWebsite }} />
+        <Stack.Screen name="orders" options={{ title: t.onlineOrders }} />
+        <Stack.Screen name="order/[id]" options={{ title: t.orderNo }} />
       </Stack.Protected>
       <Stack.Protected guard={!user}>
         <Stack.Screen name="login" options={{ headerShown: false }} />

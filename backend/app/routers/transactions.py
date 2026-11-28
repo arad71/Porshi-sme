@@ -7,7 +7,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
 
 from ..database import get_db
-from ..models import Business, Customer, Expense, Product, Purchase, PurchaseItem, Sale, SaleItem, Supplier
+from ..models import Business, Customer, Expense, OnlineOrder, Product, Purchase, PurchaseItem, Sale, SaleItem, Supplier
 from ..schemas import ExpenseIn, ExpenseOut, PurchaseIn, PurchaseOut, SaleIn, SaleOut
 from ..security import Ctx, current_user
 
@@ -40,6 +40,13 @@ def create_sale(data: SaleIn, user: Ctx = Depends(current_user), db: Session = D
         if existing:
             return existing  # already synced; safe to retry
     customer = _party(db, Customer, user, data.customer_id)
+    order = None
+    if data.order_id is not None:
+        order = db.get(OnlineOrder, data.order_id, with_for_update=True)
+        if not order or order.business_id != user.business_id:
+            raise HTTPException(400, "Unknown online order")
+        if order.status == "completed":
+            raise HTTPException(400, "This online order was already turned into a sale")
     items, subtotal, cost_total = [], Decimal(0), Decimal(0)
     for line in data.items:
         p = _product(db, user, line.product_id)
@@ -70,6 +77,9 @@ def create_sale(data: SaleIn, user: Ctx = Depends(current_user), db: Session = D
     if customer and due > 0:
         customer.balance = customer.balance + due
     db.add(sale)
+    if order:
+        db.flush()
+        order.status, order.sale_id = "completed", sale.id
     db.commit()
     db.refresh(sale)
     return sale

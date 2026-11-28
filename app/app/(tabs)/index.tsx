@@ -50,6 +50,11 @@ export default function Home() {
               <Stat label={t.todayExpenses} value={money(d.today_expenses)} />
               <Stat label={t.receivables} value={money(d.receivables)} tone={Number(d.receivables) > 0 ? 'warn' : undefined} />
             </View>
+            {(d.new_orders ?? 0) > 0 && (
+              <Card style={{ backgroundColor: colors.primarySoft }}>
+                <Row left={`🛍 ${t.newOrders}: ${num(d.new_orders ?? 0)}`} right="›" onPress={() => router.push('/orders')} />
+              </Card>
+            )}
             {d.low_stock_count > 0 && (
               <Card style={{ backgroundColor: colors.dangerSoft }}>
                 <Row left={`⚠ ${t.lowStock}: ${num(d.low_stock_count).replace(/\.\d+$/, '')}`} right="›"

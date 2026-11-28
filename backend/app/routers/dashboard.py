@@ -6,7 +6,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from ..database import get_db
-from ..models import Customer, Expense, Payment, Product, Sale, SaleItem, Supplier
+from ..models import Customer, Expense, OnlineOrder, Payment, Product, Sale, SaleItem, Supplier
 from ..schemas import DashboardOut, DayPoint, TopProduct
 from ..security import Ctx, current_user
 
@@ -60,6 +60,8 @@ def dashboard(user: Ctx = Depends(current_user), db: Session = Depends(get_db)):
         month_sales=month_sales, month_expenses=month_expenses,
         month_gross_profit=month_sales - month_cost,
         receivables=receivables, payables=payables, low_stock_count=low_stock,
+        new_orders=db.scalar(select(func.count()).select_from(OnlineOrder).where(
+            OnlineOrder.business_id == bid, OnlineOrder.status == "new")) or 0,
         last_7_days=last_7,
         top_products=[TopProduct(product_id=r[0], name=r[1], qty=Decimal(r[2]), revenue=Decimal(r[3])) for r in top],
     )

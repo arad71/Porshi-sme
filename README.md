@@ -11,6 +11,7 @@ One domain serves everything:
 | `/app/` | Web application (same app as on phones) |
 | `/downloads/hisab-khata.apk` | Android app for direct download |
 | `/api/` | Backend API (used by web app and phone apps) |
+| `<shop>.dokan.porshi.tech` | Each shop's own website (also `dokan.porshi.tech/s/<shop>/`, and optionally the shop's own domain) |
 
 ```
 kushtia-sme/
@@ -52,6 +53,7 @@ kushtia-sme/
 | Offline sales | No internet? Sales are saved on the phone, stock/baki update locally, and they sync automatically every 30 s or when the app reopens. Server de-duplicates by `client_ref`, so retries never double-count. Queue screen under **More → Offline sales**. Products, customers and dashboard show last saved data offline; the shop stays logged in. |
 | Baki SMS | Per customer: **SMS from my phone** (free, uses the shop's own SIM) or **Send auto SMS** via gateway. **SMS reminder to all with due** in Customers. Max one reminder per customer per 24 h, monthly quota per plan (50/200/1000), every message logged (`/api/sms/logs`). |
 | Memo | Shows customer and their total due now. **Print** (web: browser print; phone: system print to any Wi-Fi printer or Save as PDF), **PDF share** to WhatsApp/Messenger on phones, plain-text share. Laid out for 80 mm receipt printers. |
+| Shop websites | Every shop can switch on a public website (More → My shop website): `rahim-hardware.dokan.porshi.tech`, plus optionally its own domain (`rahimhardware.com`). Shows shop info, Call/WhatsApp buttons, searchable product list with prices and in/out of stock (hide items with "Show on website"). Customers add to cart and send an order (name, phone, address) — no online payment. Orders appear in the app (badge on Home, More → Online orders); **Make sale from this order** fills the cart and customer, and the order is marked sold. Prices always come from the server; spam protection (hidden honeypot field, 5 orders / 10 min per IP, BD mobile check). HTTPS certificates for every shop address are issued automatically. |
 | Website | Landing page in Bangla/English, real app screenshots, pricing, FAQ. Download section detects the visitor's phone: Android sees the APK button first (with version, size, install steps), iPhone sees add-to-home-screen steps (or an App Store button once `ios_url` is set), computers see a QR code to scan with the phone. The web app links back to the download page. |
 | Language | Bangla default with Bangla digits and ৳1,23,456 grouping; English toggle; Bangla-keyboard digits accepted in inputs |
 
@@ -89,8 +91,14 @@ docker compose up --build
 ## Deploying to the server (dokan.porshi.tech)
 Everything runs in Docker on one VPS (tested layout: Ubuntu on Contabo). HTTPS is automatic.
 
-**1. DNS** — at the DNS provider for `porshi.tech`, add an **A record**: name `dokan`, value = the server's IPv4.
-If the domain is on Cloudflare, set it to **DNS only** (grey cloud) so the certificate can be issued.
+**1. DNS** — at the DNS provider for `porshi.tech`, add two **A records** pointing at the server's IPv4:
+
+| Type | Name | Value |
+|---|---|---|
+| A | `dokan` | server IP |
+| A | `*.dokan` | server IP (shop websites: `<shop>.dokan.porshi.tech`) |
+
+If the domain is on Cloudflare, set both to **DNS only** (grey cloud) so certificates can be issued.
 
 **2. On the server** (SSH in as root):
 ```bash
@@ -104,6 +112,13 @@ fetches a free Let's Encrypt certificate. If the server already runs nginx/Caddy
 those alone, keeps this site on a local port (first free from 8080, or `WEB_PORT=9090 ./deploy/deploy.sh`) and prints the few lines to add to your existing web server.
 
 **3. Open** https://dokan.porshi.tech · web app https://dokan.porshi.tech/app/ · API docs https://dokan.porshi.tech/api/docs
+
+**Shop websites & HTTPS:** Caddy gets a certificate for each shop address the first time someone opens it
+(a few seconds), after checking with the API that the address belongs to a real shop that has its website
+switched on. A shop using its own domain adds A records for `@` and `www` pointing at the server IP (the app
+shows it). Let's Encrypt allows about 50 new certificates per week for `porshi.tech` subdomains — fine while
+growing; beyond that switch to one wildcard certificate (needs a Caddy build with your DNS provider's plugin).
+Shop websites need Caddy to own ports 80/443; with your own nginx they only work under `/s/<shop>/`.
 
 **Updating** after new code is pushed to GitHub: `cd /opt/porshi-sme && ./deploy/update.sh` (backs up first).
 
@@ -156,8 +171,10 @@ Apple doesn't allow app downloads from websites. Options:
 2. **Offline for more actions** — currently only sales are queued offline; add payments, expenses and new customers.
 3. **Bluetooth thermal printer** (ESC/POS) for shops with a 58/80 mm printer.
 4. **Reports** — date-range sales, profit by product, expense by category, CSV export.
-5. **Plans & billing** — enforce Basic/Business/Pro limits; collect subscriptions via bKash/Nagad.
-6. **Roles** — restrict staff from seeing profit / deleting.
-7. **Barcode scan** with `expo-camera`.
-8. **Hardening** — rate-limit login, password reset by OTP, backups.
-9. **Enforce plan limits** — the pricing page lists user counts per plan, but only SMS quotas are enforced in code so far.
+5. **Shop website extras** — product photos, categories, delivery charge, order SMS/push to the owner,
+   online payment (bKash/Nagad).
+6. **Plans & billing** — enforce Basic/Business/Pro limits; collect subscriptions via bKash/Nagad.
+7. **Roles** — restrict staff from seeing profit / deleting.
+8. **Barcode scan** with `expo-camera`.
+9. **Hardening** — rate-limit login, password reset by OTP, backups.
+10. **Enforce plan limits** — the pricing page lists user counts per plan, but only SMS quotas are enforced in code so far.
