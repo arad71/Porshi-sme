@@ -3,7 +3,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
 
-from .. import sites
+from .. import audit, sites
 from ..config import settings
 from ..database import get_db
 from ..models import OnlineOrder, ShopSite
@@ -67,6 +67,7 @@ def save_site(data: SiteIn, ctx: Ctx = Depends(current_user), db: Session = Depe
     db.add(site)
     db.commit()
     db.refresh(site)
+    audit.record(db, ctx, "website.update", None, f"{site.slug} {site.custom_domain or ''} on={site.enabled}")
     return _out(site)
 
 
@@ -100,4 +101,5 @@ def set_status(order_id: int, data: OrderStatusIn, ctx: Ctx = Depends(current_us
     o.status = data.status
     db.commit()
     db.refresh(o)
+    audit.record(db, ctx, f"order.{data.status}", o.id, f"#{o.order_no} {o.customer_name} ৳{o.total}")
     return o

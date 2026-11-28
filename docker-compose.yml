@@ -1,5 +1,11 @@
+x-logging: &logging
+  logging:
+    driver: json-file
+    options: { max-size: "10m", max-file: "3" }   # keep container logs from filling the disk
+
 services:
   db:
+    <<: *logging
     image: postgres:16-alpine
     environment:
       POSTGRES_USER: sme
@@ -14,9 +20,16 @@ services:
     restart: unless-stopped
 
   api:
+    <<: *logging
     build: ./backend
+    # schema migrations run first as the database owner; the API itself then connects as the
+    # restricted sme_app role, which row-level security applies to
+    command: ["sh", "-c", "python -m app.migrate && exec uvicorn app.main:app --host 0.0.0.0 --port 8000 --proxy-headers --forwarded-allow-ips='*'"]
     environment:
-      DATABASE_URL: postgresql+psycopg://sme:${DB_PASSWORD:-sme}@db:5432/sme
+      DATABASE_URL: postgresql+psycopg://sme_app:${APP_DB_PASSWORD:?set APP_DB_PASSWORD in .env}@db:5432/sme
+      MIGRATION_DATABASE_URL: postgresql+psycopg://sme:${DB_PASSWORD:-sme}@db:5432/sme
+      APP_DB_PASSWORD: ${APP_DB_PASSWORD}
+      AUTO_MIGRATE: "false"
       JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET in .env}
       CORS_ORIGINS: ${CORS_ORIGINS:-*}
       MAIN_DOMAIN: ${DOMAIN:-localhost}
@@ -36,6 +49,7 @@ services:
     restart: unless-stopped
 
   web:
+    <<: *logging
     build:
       context: .
       dockerfile: web/Dockerfile

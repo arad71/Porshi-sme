@@ -1,8 +1,25 @@
 import os
 import tempfile
 
-_db = tempfile.NamedTemporaryFile(suffix=".db", delete=False)
-os.environ["DATABASE_URL"] = f"sqlite:///{_db.name}"
+# Default: throw-away SQLite. To test like production (PostgreSQL, restricted role, row-level security):
+#   TEST_PG_OWNER_URL=postgresql+psycopg://sme@localhost:5433/sme pytest
+PG_OWNER = os.environ.get("TEST_PG_OWNER_URL")
+if PG_OWNER:
+    import sqlalchemy as _sa
+    _eng = _sa.create_engine(PG_OWNER)
+    with _eng.begin() as _c:  # fresh schema every run
+        _c.execute(_sa.text("DROP SCHEMA public CASCADE; CREATE SCHEMA public; GRANT ALL ON SCHEMA public TO public"))
+    _eng.dispose()
+    os.environ["APP_DB_PASSWORD"] = "test-app-pw"
+    os.environ["MIGRATION_DATABASE_URL"] = PG_OWNER
+    os.environ["DATABASE_URL"] = _sa.engine.make_url(PG_OWNER).set(username="sme_app", password="test-app-pw") \
+        .render_as_string(hide_password=False)
+    from app.migrate import run as _migrate
+    _migrate(PG_OWNER)
+    os.environ["AUTO_MIGRATE"] = "false"
+else:
+    _db = tempfile.NamedTemporaryFile(suffix=".db", delete=False)
+    os.environ["DATABASE_URL"] = f"sqlite:///{_db.name}"
 
 from fastapi.testclient import TestClient  # noqa: E402
 
@@ -327,3 +344,194 @@ def test_add_column_to_existing_database():
     assert ensure_columns(eng) == []
     with eng.begin() as conn:
         assert conn.execute(sa.text("SELECT show_online FROM products")).scalar() in (1, True)
+
+
+def test_row_level_security_blocks_other_shops():
+    """PostgreSQL only: even raw SQL with no shop filter can't see another shop's rows."""
+    import pytest
+    if not PG_OWNER:
+        pytest.skip("row-level security needs PostgreSQL (set TEST_PG_OWNER_URL)")
+    import sqlalchemy as sa
+    from app.database import SessionLocal, set_tenant
+
+    a = make_client("01711000050")
+    b = make_client("01711000051")
+    a.post("/api/products", json={"name": "A-secret", "sale_price": 1, "stock_qty": 1})
+    pb = b.post("/api/products", json={"name": "B-secret", "sale_price": 1, "stock_qty": 1}).json()
+    b.post("/api/sales", json={"items": [{"product_id": pb["id"], "qty": 1}]})
+    shop_a = a.get("/api/auth/me").json()["business"]["id"]
+    shop_b = b.get("/api/auth/me").json()["business"]["id"]
+
+    with SessionLocal() as db:
+        assert db.execute(sa.text("SELECT current_user")).scalar() == "sme_app"
+        # no shop set: sees nothing at all
+        assert db.execute(sa.text("SELECT count(*) FROM products")).scalar() == 0
+        assert db.execute(sa.text("SELECT count(*) FROM sale_items")).scalar() == 0
+        # shop A: deliberately unfiltered queries still only return A's rows
+        set_tenant(db, shop_a)
+        names = db.execute(sa.text("SELECT name FROM products")).scalars().all()
+        assert "A-secret" in names and "B-secret" not in names
+        assert db.execute(sa.text("SELECT count(*) FROM sales")).scalar() == 0
+        assert db.execute(sa.text("SELECT count(*) FROM sale_items")).scalar() == 0
+        # can't change or delete B's rows either
+        assert db.execute(sa.text("UPDATE products SET name='hacked' WHERE id=:i"), {"i": pb["id"]}).rowcount == 0
+        assert db.execute(sa.text("DELETE FROM products WHERE id=:i"), {"i": pb["id"]}).rowcount == 0
+        # and can't write rows into B
+        with pytest.raises(sa.exc.ProgrammingError):
+            db.execute(sa.text("INSERT INTO expenses (business_id, category, amount, expense_date) "
+                               "VALUES (:b, 'x', 1, CURRENT_DATE)"), {"b": shop_b})
+        db.rollback()
+        # setting survives commits (applied at every new transaction)
+        set_tenant(db, shop_b)
+        db.commit()
+        assert db.execute(sa.text("SELECT name FROM products")).scalars().all() == ["B-secret"]
+    # the setting never leaks to the next request using the same pooled connection
+    with SessionLocal() as db:
+        assert db.execute(sa.text("SELECT count(*) FROM products")).scalar() == 0
+    assert b.get("/api/products").json()[0]["name"] == "B-secret"
+
+
+# ---------------- account security, audit, export, deletion ----------------
+def _login(phone, pw="secret123"):
+    return TestClient(app).post("/api/auth/login", json={"phone": phone, "password": pw})
+
+
+def test_login_rate_limit():
+    make_client("01711000060")
+    for _ in range(5):
+        assert _login("01711000060", "wrong-pass").status_code == 401
+    assert _login("01711000060", "wrong-pass").status_code == 429
+    assert _login("01711000060").status_code == 429  # even the right password waits out the lock
+    assert _login("01711000061", "nope-nope").status_code == 401  # other numbers unaffected
+
+
+def test_password_reset_and_logout_everywhere(monkeypatch):
+    from app import sms
+    sent = []
+
+    class Capture:
+        def send(self, phone, message):
+            sent.append((phone, message))
+            return sms.SendResult(True, "test")
+    monkeypatch.setattr(sms, "gateway", lambda: Capture())
+
+    c = make_client("01711000070")
+    old_device = TestClient(app)
+    old_device.headers["Authorization"] = c.headers["Authorization"]
+    assert old_device.get("/api/products").status_code == 200
+
+    # unknown number: same answer, no SMS
+    assert TestClient(app).post("/api/auth/forgot", json={"phone": "01799999999"}).json() == {"ok": True}
+    assert sent == []
+    TestClient(app).post("/api/auth/forgot", json={"phone": "01711000070"})
+    code = sent[-1][1].split(": ")[1][:6]
+    assert code.isdigit() and "১০ মিনিট" in sent[-1][1]
+
+    bad = TestClient(app).post("/api/auth/reset", json={"phone": "01711000070", "code": "000000" if code != "000000" else "111111", "new_password": "newpass1"})
+    assert bad.status_code == 400
+    r = TestClient(app).post("/api/auth/reset", json={"phone": "01711000070", "code": code, "new_password": "newpass1"})
+    assert r.status_code == 200, r.text
+    # code is single-use; old password and old devices stop working
+    assert TestClient(app).post("/api/auth/reset", json={"phone": "01711000070", "code": code, "new_password": "x23456"}).status_code == 400
+    assert old_device.get("/api/products").status_code == 401
+    assert _login("01711000070").status_code == 401
+    assert _login("01711000070", "newpass1").status_code == 200
+
+    # change password while logged in: this device gets a new token, others are signed out
+    me = TestClient(app)
+    me.headers["Authorization"] = f"Bearer {r.json()['access_token']}"
+    other = TestClient(app)
+    other.headers["Authorization"] = me.headers["Authorization"]
+    assert me.post("/api/auth/password", json={"current_password": "wrong", "new_password": "abcdef"}).status_code == 400
+    r2 = me.post("/api/auth/password", json={"current_password": "newpass1", "new_password": "abcdef1"})
+    assert r2.status_code == 200
+    assert other.get("/api/products").status_code == 401
+    me.headers["Authorization"] = f"Bearer {r2.json()['access_token']}"
+    assert me.get("/api/products").status_code == 200
+
+    # brute-forcing a code: locked after 5 tries
+    TestClient(app).post("/api/auth/forgot", json={"phone": "01711000070"})
+    real = sent[-1][1].split(": ")[1][:6]
+    for i in range(5):
+        guess = f"{(int(real) + i + 1) % 1000000:06d}"
+        TestClient(app).post("/api/auth/reset", json={"phone": "01711000070", "code": guess, "new_password": "zzzzzz"})
+    assert TestClient(app).post("/api/auth/reset", json={"phone": "01711000070", "code": real, "new_password": "zzzzzz"}).status_code == 400
+
+
+def test_audit_log_and_export():
+    import io
+    import zipfile
+    c = make_client("01711000080")
+    p = c.post("/api/products", json={"name": "বাল্ব", "sale_price": 150, "stock_qty": 10}).json()
+    c.put(f"/api/products/{p['id']}", json={"name": "বাল্ব", "sale_price": 160})
+    c.post("/api/sales", json={"items": [{"product_id": p["id"], "qty": 2}]})
+    e = c.post("/api/expenses", json={"category": "rent", "amount": 5000}).json()
+    c.delete(f"/api/expenses/{e['id']}")
+    c.post("/api/auth/staff", json={"name": "Kamal", "phone": "01722000080", "password": "kamal123"})
+
+    log = c.get("/api/audit").json()
+    actions = [x["action"] for x in log]
+    for a in ("product.create", "product.update", "sale.create", "expense.create", "expense.delete", "staff.add"):
+        assert a in actions, a
+    assert "৳150" in next(x for x in log if x["action"] == "product.update")["detail"]
+    assert log[0]["user_name"] == "Rahim"
+
+    staff = TestClient(app)
+    staff.headers["Authorization"] = f"Bearer {_login('01722000080', 'kamal123').json()['access_token']}"
+    assert staff.get("/api/audit").status_code == 403
+    assert staff.get("/api/export").status_code == 403
+    other = make_client("01711000081")
+    assert all(x["action"] != "product.create" or "বাল্ব" not in (x["detail"] or "") for x in other.get("/api/audit").json())
+
+    r = c.get("/api/export")
+    assert r.status_code == 200 and r.headers["content-type"] == "application/zip"
+    z = zipfile.ZipFile(io.BytesIO(r.content))
+    assert {"products.csv", "sales.csv", "sale_items.csv", "customers.csv", "activity_log.csv"} <= set(z.namelist())
+    products_csv = z.read("products.csv").decode("utf-8-sig")
+    assert "বাল্ব" in products_csv and products_csv.count("\n") == 2
+    assert z.read("sale_items.csv").decode("utf-8-sig").count("\n") == 2
+
+
+def test_delete_shop():
+    owner = make_client("01711000090")
+    p = owner.post("/api/products", json={"name": "Gone", "sale_price": 10, "stock_qty": 5}).json()
+    cu = owner.post("/api/customers", json={"name": "C", "phone": "01911000090"}).json()
+    owner.post("/api/sales", json={"customer_id": cu["id"], "paid": 0, "items": [{"product_id": p["id"], "qty": 1}]})
+    owner.put("/api/site", json={"slug": "gone-shop"})
+    owner.post("/api/auth/staff", json={"name": "S", "phone": "01722000090", "password": "staff123"})
+    # a second shop survives
+    second = owner.post("/api/auth/shops", json={"business_name": "Second"}).json()
+    sw = owner.post("/api/auth/switch", json={"business_id": owner.get("/api/auth/me").json()["shops"][0]["id"]}).json()
+    owner.headers["Authorization"] = f"Bearer {sw['access_token']}"
+    name = sw["user"]["business"]["name"]
+
+    assert owner.post("/api/shop/delete", json={"confirm_name": "wrong", "password": "secret123"}).status_code == 400
+    assert owner.post("/api/shop/delete", json={"confirm_name": name, "password": "nope"}).status_code == 400
+    r = owner.post("/api/shop/delete", json={"confirm_name": name, "password": "secret123"})
+    assert r.status_code == 200, r.text
+    out = r.json()
+    assert out["deleted"] and not out["account_deleted"]
+    assert out["next"]["user"]["business"]["id"] == second["user"]["business"]["id"]
+    assert len(out["next"]["user"]["shops"]) == 1
+    # old token for the deleted shop is dead; staff account (no other shop) is gone; website gone
+    assert owner.get("/api/products").status_code == 401
+    assert _login("01722000090", "staff123").status_code == 401
+    assert TestClient(app).get("/s/gone-shop/").status_code == 404
+
+    # deleting the last shop deletes the account
+    owner.headers["Authorization"] = f"Bearer {out['next']['access_token']}"
+    r = owner.post("/api/shop/delete", json={"confirm_name": "Second", "password": "secret123"}).json()
+    assert r["account_deleted"] and r["next"] is None
+    assert _login("01711000090").status_code == 401
+
+
+def test_delete_shop_owner_without_staff_keeps_other_shop():
+    owner = make_client("01711000095")
+    first = owner.get("/api/auth/me").json()["business"]
+    owner.post("/api/auth/shops", json={"business_name": "Other"})
+    sw = owner.post("/api/auth/switch", json={"business_id": first["id"]}).json()  # default shop = first
+    owner.headers["Authorization"] = f"Bearer {sw['access_token']}"
+    r = owner.post("/api/shop/delete", json={"confirm_name": first["name"], "password": "secret123"})
+    assert r.status_code == 200, r.text
+    assert r.json()["next"]["user"]["business"]["name"] == "Other"
+    assert _login("01711000095").json()["user"]["business"]["name"] == "Other"

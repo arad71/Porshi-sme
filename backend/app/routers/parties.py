@@ -5,6 +5,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from .. import audit
 from ..database import get_db
 from ..models import Customer, Payment, Supplier
 from ..schemas import PartyIn, PartyOut, PaymentIn, PaymentOut
@@ -37,6 +38,7 @@ def build_router(model, party_type: str, prefix: str) -> APIRouter:
         db.add(obj)
         db.commit()
         db.refresh(obj)
+        audit.record(db, user, f"{party_type}.create", obj.id, f"{obj.name} opening due ৳{obj.balance}")
         return obj
 
     @router.get("/{pid}", response_model=PartyOut)
@@ -49,6 +51,7 @@ def build_router(model, party_type: str, prefix: str) -> APIRouter:
         obj.name, obj.phone, obj.address = data.name, data.phone, data.address
         db.commit()
         db.refresh(obj)
+        audit.record(db, user, f"{party_type}.update", obj.id, obj.name)
         return obj
 
     @router.post("/{pid}/payments", response_model=PaymentOut)
@@ -63,6 +66,7 @@ def build_router(model, party_type: str, prefix: str) -> APIRouter:
         db.add(pay)
         db.commit()
         db.refresh(pay)
+        audit.record(db, user, f"payment.{party_type}", obj.id, f"{obj.name} ৳{pay.amount} {pay.method}")
         return pay
 
     @router.get("/{pid}/payments", response_model=list[PaymentOut])

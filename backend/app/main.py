@@ -1,22 +1,22 @@
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 
+from .audit import client_ip, ip_from
+
 from .config import settings
-from .database import Base, SessionLocal, engine
-from .migrations import backfill_memberships, ensure_columns
-from .routers import auth, dashboard, products, site_admin, sms, storefront, transactions
+from . import migrate
+from .routers import account, auth, dashboard, products, site_admin, sms, storefront, transactions
 from .routers.parties import customers_router, suppliers_router
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    # MVP: create tables on boot. Switch to Alembic migrations before the first real customer.
-    Base.metadata.create_all(engine)
-    ensure_columns(engine)
-    with SessionLocal() as db:
-        backfill_memberships(db)
+    # Development / tests: migrate on start. In docker the migration runs first, as the DB owner,
+    # and the API runs as a restricted role (AUTO_MIGRATE=false).
+    if settings.auto_migrate:
+        migrate.run()
     yield
 
 
@@ -30,9 +30,18 @@ app.add_middleware(
 )
 
 for r in (auth.router, products.router, customers_router, suppliers_router,
-          transactions.router, dashboard.router, sms.router, site_admin.router):
+          transactions.router, dashboard.router, sms.router, site_admin.router, account.router):
     app.include_router(r, prefix="/api")
 app.include_router(storefront.router)  # public shop websites (no /api prefix)
+
+
+@app.middleware("http")
+async def remember_client_ip(request: Request, call_next):
+    token = client_ip.set(ip_from(request))
+    try:
+        return await call_next(request)
+    finally:
+        client_ip.reset(token)
 
 
 @app.get("/api/health")

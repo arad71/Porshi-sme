@@ -27,6 +27,9 @@ export async function setToken(t: string | null) {
   if (t) await AsyncStorage.setItem(TOKEN_KEY, t);
   else await AsyncStorage.removeItem(TOKEN_KEY);
 }
+export function getToken() {
+  return token;
+}
 export function setUnauthorizedHandler(fn: () => void) {
   onUnauthorized = fn;
 }
@@ -106,3 +109,7 @@ export interface Order {
   id: number; order_no: number; customer_name: string; phone: string; address: string | null; note: string | null;
   total: Num; status: 'new' | 'accepted' | 'rejected' | 'completed'; sale_id: number | null; created_at: string; items: OrderItem[];
 }
+export interface AuditEntry { id: number; user_name: string | null; action: string; entity_id: number | null; detail: string | null; ip: string | null; created_at: string }
+export interface TokenRes { access_token: string; user: User }
+/** Website address (privacy page etc.): same domain as the API. */
+export const SITE_URL = API_URL.startsWith('http') ? API_URL.replace(/\/api\/?$/, '') : '';

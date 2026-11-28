@@ -1,12 +1,23 @@
-from fastapi import APIRouter, Depends, HTTPException
-from sqlalchemy import select
+import secrets
+from datetime import timedelta
+
+from fastapi import APIRouter, Depends, HTTPException, Request
+from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
+from .. import audit, ratelimit, sms
+from ..ratelimit import _now as utcnow
 from ..database import get_db
-from ..models import Business, Membership, User
-from ..schemas import (BusinessOut, LoginIn, MemberOut, RegisterIn, ShopIn, ShopOut, StaffIn, SwitchIn,
-                       TokenOut, UserOut)
+from ..models import Business, Membership, PasswordReset, User
+from ..schemas import (BusinessOut, ForgotIn, LoginIn, MemberOut, PasswordChangeIn, RegisterIn, ResetIn, ShopIn,
+                       ShopOut, StaffIn, SwitchIn, TokenOut, UserOut)
 from ..security import Ctx, create_token, current_user, hash_password, membership, verify_password
+
+# login: 5 wrong passwords per phone / 30 per IP in 15 minutes; reset codes: 3 per phone / 10 per IP per hour
+LOGIN_WINDOW, LOGIN_PER_PHONE, LOGIN_PER_IP = timedelta(minutes=15), 5, 30
+RESET_WINDOW, RESET_PER_PHONE, RESET_PER_IP = timedelta(hours=1), 3, 10
+CODE_TTL, CODE_TRIES = timedelta(minutes=10), 5
+TOO_MANY = "Too many attempts. Please wait 15 minutes and try again."
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 
@@ -33,7 +44,8 @@ def issue(db: Session, user: User, m: Membership) -> TokenOut:
     if user.business_id != m.business_id:  # remember as default shop for next login
         user.business_id = m.business_id
         db.commit()
-    return TokenOut(access_token=create_token(user.id, m.business_id), user=user_out(db, user, m))
+    return TokenOut(access_token=create_token(user.id, m.business_id, user.token_version or 0),
+                    user=user_out(db, user, m))
 
 
 def new_shop(db: Session, user: User, data: ShopIn | RegisterIn) -> Membership:
@@ -64,13 +76,25 @@ def register(data: RegisterIn, db: Session = Depends(get_db)):
     return issue(db, user, m)
 
 
-@router.post("/login", response_model=TokenOut)
-def login(data: LoginIn, db: Session = Depends(get_db)):
-    user = db.scalar(select(User).where(User.phone == normalize_phone(data.phone)))
-    if not user or not verify_password(data.password, user.password_hash):
-        raise HTTPException(401, "Wrong phone or password")
-    m = membership(db, user.id, user.business_id) or db.scalar(
+def default_membership(db: Session, user: User) -> Membership | None:
+    return membership(db, user.id, user.business_id) or db.scalar(
         select(Membership).where(Membership.user_id == user.id).order_by(Membership.id))
+
+
+@router.post("/login", response_model=TokenOut)
+def login(data: LoginIn, req: Request, db: Session = Depends(get_db)):
+    phone = normalize_phone(data.phone)
+    k_phone, k_ip = f"login:{phone}", f"loginip:{audit.ip_from(req)}"
+    if (ratelimit.count(db, k_phone, LOGIN_WINDOW) >= LOGIN_PER_PHONE
+            or ratelimit.count(db, k_ip, LOGIN_WINDOW) >= LOGIN_PER_IP):
+        raise HTTPException(429, TOO_MANY)
+    user = db.scalar(select(User).where(User.phone == phone))
+    if not user or not verify_password(data.password, user.password_hash):
+        ratelimit.hit(db, k_phone)
+        ratelimit.hit(db, k_ip)
+        raise HTTPException(401, "Wrong phone or password")
+    ratelimit.clear(db, k_phone)
+    m = default_membership(db, user)
     if m is None:
         raise HTTPException(403, "This account has no shop. Ask the shop owner to add you again.")
     return issue(db, user, m)
@@ -128,6 +152,7 @@ def add_staff(data: StaffIn, ctx: Ctx = Depends(current_user), db: Session = Dep
         raise HTTPException(400, "Already has access to this shop")
     db.add(Membership(user_id=person.id, business_id=ctx.business_id, role="staff"))
     db.commit()
+    audit.record(db, ctx, "staff.add", person.id, f"{person.name} {person.phone}")
     return MemberOut(user_id=person.id, name=person.name, phone=person.phone, role="staff")
 
 
@@ -142,5 +167,78 @@ def remove_member(user_id: int, ctx: Ctx = Depends(current_user), db: Session = 
         raise HTTPException(404, "Not a member of this shop")
     if m.role == "owner":
         raise HTTPException(400, "Can't remove another owner")
+    who = f"{m.user.name} {m.user.phone}"
     db.delete(m)
     db.commit()
+    audit.record(db, ctx, "staff.remove", user_id, who)
+
+
+# ---------------- passwords ----------------
+def _new_password(db: Session, user: User, password: str) -> None:
+    user.password_hash = hash_password(password)
+    user.token_version = (user.token_version or 0) + 1  # every existing login is signed out
+    db.commit()
+
+
+@router.post("/password", response_model=TokenOut)
+def change_password(data: PasswordChangeIn, ctx: Ctx = Depends(current_user), db: Session = Depends(get_db)):
+    """Change password while logged in. Other devices are logged out; this one gets a fresh token."""
+    if not verify_password(data.current_password, ctx.user.password_hash):
+        raise HTTPException(400, "Current password is wrong")
+    _new_password(db, ctx.user, data.new_password)
+    return issue(db, ctx.user, membership(db, ctx.id, ctx.business_id))
+
+
+@router.post("/logout-all", status_code=204)
+def logout_everywhere(ctx: Ctx = Depends(current_user), db: Session = Depends(get_db)):
+    ctx.user.token_version = (ctx.user.token_version or 0) + 1
+    db.commit()
+
+
+@router.post("/forgot")
+def forgot_password(data: ForgotIn, req: Request, db: Session = Depends(get_db)):
+    """Send a 6-digit code by SMS. Same answer whether or not the number has an account."""
+    phone = normalize_phone(data.phone)
+    k_phone, k_ip = f"reset:{phone}", f"resetip:{audit.ip_from(req)}"
+    if (ratelimit.count(db, k_phone, RESET_WINDOW) >= RESET_PER_PHONE
+            or ratelimit.count(db, k_ip, RESET_WINDOW) >= RESET_PER_IP):
+        raise HTTPException(429, TOO_MANY)
+    ratelimit.hit(db, k_phone)
+    ratelimit.hit(db, k_ip)
+    user = db.scalar(select(User).where(User.phone == phone))
+    if user and sms.valid_bd_mobile(phone):
+        db.execute(update(PasswordReset).where(PasswordReset.user_id == user.id, PasswordReset.used.is_(False))
+                   .values(used=True))
+        code = f"{secrets.randbelow(1_000_000):06d}"
+        db.add(PasswordReset(user_id=user.id, code_hash=hash_password(code),
+                             expires_at=utcnow() + CODE_TTL, attempts=0, used=False))
+        db.commit()
+        sms.gateway().send(phone, f"হিসাব খাতা পাসওয়ার্ড কোড: {code}। ১০ মিনিট বৈধ। কাউকে বলবেন না।")
+    return {"ok": True}
+
+
+@router.post("/reset", response_model=TokenOut)
+def reset_password(data: ResetIn, db: Session = Depends(get_db)):
+    bad = HTTPException(400, "Wrong or expired code")
+    user = db.scalar(select(User).where(User.phone == normalize_phone(data.phone)))
+    if not user:
+        raise bad
+    pr = db.scalar(select(PasswordReset).where(PasswordReset.user_id == user.id, PasswordReset.used.is_(False))
+                   .order_by(PasswordReset.id.desc()))
+    if not pr or pr.expires_at < utcnow():
+        raise bad
+    pr.attempts += 1
+    if pr.attempts > CODE_TRIES:
+        pr.used = True
+        db.commit()
+        raise bad
+    if not verify_password(data.code.strip(), pr.code_hash):
+        db.commit()
+        raise bad
+    pr.used = True
+    _new_password(db, user, data.new_password)
+    ratelimit.clear(db, f"login:{user.phone}")
+    m = default_membership(db, user)
+    if m is None:
+        raise HTTPException(403, "This account has no shop.")
+    return issue(db, user, m)

@@ -9,7 +9,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from .config import settings
-from .database import get_db
+from .database import get_db, set_tenant
 from .models import Business, Membership, User
 
 bearer = HTTPBearer(auto_error=False)
@@ -23,10 +23,11 @@ def verify_password(pw: str, hashed: str) -> bool:
     return bcrypt.checkpw(pw.encode(), hashed.encode())
 
 
-def create_token(user_id: int, business_id: int) -> str:
-    """The token names the shop it was issued for; switching shop issues a new token."""
+def create_token(user_id: int, business_id: int, token_version: int = 0) -> str:
+    """The token names the shop it was issued for; switching shop issues a new token.
+    tv must match users.token_version, so changing the password logs out every device."""
     exp = datetime.now(timezone.utc) + timedelta(minutes=settings.access_token_minutes)
-    payload = {"sub": str(user_id), "bid": business_id, "exp": exp}
+    payload = {"sub": str(user_id), "bid": business_id, "tv": token_version, "exp": exp}
     return jwt.encode(payload, settings.jwt_secret, algorithm=settings.jwt_algorithm)
 
 
@@ -60,8 +61,11 @@ def current_user(
     user = db.get(User, int(payload["sub"]))
     if user is None:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "User not found")
+    if int(payload.get("tv", 0)) != (user.token_version or 0):
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Logged out (password changed)")
     m = membership(db, user.id, int(payload.get("bid") or user.business_id))
     if m is None:  # removed from this shop since the token was issued
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "No access to this shop")
+    set_tenant(db, m.business_id)
     return Ctx(id=user.id, name=user.name, phone=user.phone, role=m.role,
                business_id=m.business_id, business=m.business, user=user)

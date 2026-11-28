@@ -2,6 +2,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from .. import audit
 from ..database import get_db
 from ..models import Product
 from ..schemas import ProductIn, ProductOut, StockAdjustIn
@@ -34,6 +35,7 @@ def create_product(data: ProductIn, user: Ctx = Depends(current_user), db: Sessi
     db.add(p)
     db.commit()
     db.refresh(p)
+    audit.record(db, user, "product.create", p.id, f"{p.name} ৳{p.sale_price} stock {p.stock_qty}")
     return p
 
 
@@ -41,10 +43,12 @@ def create_product(data: ProductIn, user: Ctx = Depends(current_user), db: Sessi
 def update_product(product_id: int, data: ProductIn,
                    user: Ctx = Depends(current_user), db: Session = Depends(get_db)):
     p = get_owned(db, user, product_id)
+    before = f"৳{p.sale_price}/{p.cost_price}"
     for k, v in data.model_dump(exclude={"stock_qty"}).items():
         setattr(p, k, v)  # stock changes go through sales/purchases/adjust
     db.commit()
     db.refresh(p)
+    audit.record(db, user, "product.update", p.id, f"{p.name} price {before} -> ৳{p.sale_price}/{p.cost_price}")
     return p
 
 
@@ -55,6 +59,7 @@ def adjust_stock(product_id: int, data: StockAdjustIn,
     p.stock_qty = p.stock_qty + data.delta
     db.commit()
     db.refresh(p)
+    audit.record(db, user, "stock.adjust", p.id, f"{p.name} {data.delta:+} -> {p.stock_qty} {data.reason or ''}")
     return p
 
 
@@ -63,3 +68,4 @@ def archive_product(product_id: int, user: Ctx = Depends(current_user), db: Sess
     p = get_owned(db, user, product_id)
     p.active = False  # soft delete keeps invoice history intact
     db.commit()
+    audit.record(db, user, "product.delete", p.id, p.name)

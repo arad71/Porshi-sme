@@ -1,9 +1,11 @@
 import { useState } from 'react';
-import { Text } from 'react-native';
+import { Pressable, Text } from 'react-native';
+
+import { openPrivacy } from '../src/account';
 
 import { useAuth } from '../src/auth';
 import { useI18n } from '../src/i18n';
-import { Button, Card, Chips, Field, notify, s, Screen, useErrorMessage } from '../src/ui';
+import { Button, Card, Chips, colors, Field, notify, s, Screen, useErrorMessage } from '../src/ui';
 
 export default function Register() {
   const { t } = useI18n();
@@ -37,6 +39,9 @@ export default function Register() {
         <Field label={t.phone} value={f.phone} onChangeText={set('phone')} keyboardType="phone-pad" placeholder="01XXXXXXXXX" />
         <Field label={`${t.password} (6+)`} value={f.password} onChangeText={set('password')} secureTextEntry />
         <Button title={t.register} onPress={submit} loading={busy} />
+        <Pressable onPress={openPrivacy} style={{ marginTop: 12 }}>
+          <Text style={[s.muted, { textAlign: 'center' }]}>{t.agreePrivacy} <Text style={{ color: colors.primary, textDecorationLine: 'underline' }}>{t.privacy}</Text></Text>
+        </Pressable>
       </Card>
     </Screen>
   );

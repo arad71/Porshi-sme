@@ -49,6 +49,15 @@ const en = {
   statusNew: 'New', statusAccepted: 'Accepted', statusRejected: 'Rejected', statusCompleted: 'Sold', all: 'All',
   accept: 'Accept', reject: 'Reject', makeSale: 'Make sale from this order', callCustomer: 'Call customer', orderNo: 'Order',
   fromOrder: 'From online order', checkTip: 'Check stock and price, then complete the sale.',
+  security: 'Security & data', changePassword: 'Change password', currentPassword: 'Current password', newPassword: 'New password',
+  confirmPassword: 'New password again', passwordMismatch: 'The two new passwords are different', passwordChanged: 'Password changed. Other devices have been logged out.',
+  logoutAll: 'Log out on all devices', logoutAllConfirm: 'Log out of Hisab Khata on every phone and computer, including this one?',
+  forgot: 'Forgot password?', sendCode: 'Send code by SMS', codeSent: 'If this number has an account, a 6-digit code was sent by SMS. It works for 10 minutes.',
+  code: 'Code from SMS', resetPassword: 'Set new password', tooMany: 'Too many attempts. Please wait 15 minutes and try again.',
+  activity: 'Activity log', loadMore: 'Load more', exportData: 'Download all data', exportHint: 'All your records as Excel-readable CSV files in one zip.',
+  deleteShop: 'Delete this shop', deleteWarn: 'This permanently deletes the shop and ALL its products, sales, customers, dues and orders. It cannot be undone. Download your data first.',
+  typeShopName: 'Type the shop name to confirm', deleteConfirm: 'Delete permanently? This cannot be undone.', shopDeleted: 'Shop deleted',
+  privacy: 'Privacy policy', agreePrivacy: 'By creating an account you agree to the privacy policy.',
   myShops: 'My shops', switchShop: 'Switch shop', newShop: 'New shop', addShop: 'Add another shop',
   current: 'Open now', owner: 'Owner', staffRole: 'Staff', staff: 'Staff', addStaff: 'Add staff',
   staffHint: 'If this number already has a Hisab Khata account, they keep their own password and get access to this shop too.',
@@ -109,6 +118,15 @@ const bn: Dict = {
   statusNew: 'নতুন', statusAccepted: 'গৃহীত', statusRejected: 'বাতিল', statusCompleted: 'বিক্রি হয়েছে', all: 'সব',
   accept: 'গ্রহণ করুন', reject: 'বাতিল করুন', makeSale: 'এই অর্ডার থেকে বিক্রি করুন', callCustomer: 'কাস্টমারকে কল', orderNo: 'অর্ডার',
   fromOrder: 'অনলাইন অর্ডার থেকে', checkTip: 'স্টক ও দাম মিলিয়ে বিক্রি সম্পন্ন করুন।',
+  security: 'নিরাপত্তা ও তথ্য', changePassword: 'পাসওয়ার্ড বদলান', currentPassword: 'বর্তমান পাসওয়ার্ড', newPassword: 'নতুন পাসওয়ার্ড',
+  confirmPassword: 'নতুন পাসওয়ার্ড আবার', passwordMismatch: 'দুটি নতুন পাসওয়ার্ড মিলছে না', passwordChanged: 'পাসওয়ার্ড বদলানো হয়েছে। অন্য সব ডিভাইস থেকে লগআউট হয়েছে।',
+  logoutAll: 'সব ডিভাইস থেকে লগআউট', logoutAllConfirm: 'এই ফোনসহ সব ফোন ও কম্পিউটার থেকে লগআউট করবেন?',
+  forgot: 'পাসওয়ার্ড ভুলে গেছেন?', sendCode: 'SMS-এ কোড পাঠান', codeSent: 'এই নম্বরে অ্যাকাউন্ট থাকলে ৬ সংখ্যার একটি কোড SMS-এ পাঠানো হয়েছে। ১০ মিনিট কাজ করবে।',
+  code: 'SMS-এর কোড', resetPassword: 'নতুন পাসওয়ার্ড সেট করুন', tooMany: 'অনেকবার চেষ্টা হয়েছে। ১৫ মিনিট পরে আবার চেষ্টা করুন।',
+  activity: 'কার্যকলাপের লগ', loadMore: 'আরও দেখুন', exportData: 'সব তথ্য ডাউনলোড', exportHint: 'আপনার সব হিসাব Excel-এ খোলা যায় এমন CSV ফাইলে, একটি zip-এ।',
+  deleteShop: 'এই দোকান মুছে ফেলুন', deleteWarn: 'এতে দোকান এবং এর সব পণ্য, বিক্রি, কাস্টমার, বাকি ও অর্ডার চিরতরে মুছে যাবে। ফেরত আনা যাবে না। আগে তথ্য ডাউনলোড করে রাখুন।',
+  typeShopName: 'নিশ্চিত করতে দোকানের নাম লিখুন', deleteConfirm: 'চিরতরে মুছে ফেলবেন? এটি ফেরানো যাবে না।', shopDeleted: 'দোকান মুছে ফেলা হয়েছে',
+  privacy: 'গোপনীয়তা নীতি', agreePrivacy: 'অ্যাকাউন্ট খুলে আপনি গোপনীয়তা নীতিতে সম্মত হচ্ছেন।',
   myShops: 'আমার দোকানসমূহ', switchShop: 'দোকান বদলান', newShop: 'নতুন দোকান', addShop: 'আরেকটি দোকান যোগ করুন',
   current: 'এখন খোলা', owner: 'মালিক', staffRole: 'কর্মচারী', staff: 'কর্মচারী', addStaff: 'কর্মচারী যোগ করুন',
   staffHint: 'এই নম্বরে আগে থেকেই হিসাব খাতা অ্যাকাউন্ট থাকলে তার নিজের পাসওয়ার্ডই থাকবে, শুধু এই দোকানের অনুমতি যোগ হবে।',
@@ -180,4 +198,12 @@ export function parseNum(s: string): number {
   const ascii = s.replace(/[০-৯]/g, (d) => String(BN_DIGITS.indexOf(d))).replace(/,/g, '');
   const n = parseFloat(ascii);
   return Number.isFinite(n) ? n : 0;
+}
+
+/** Server times are UTC without a zone marker; show them in the device's local time. */
+export function localTime(iso: string) {
+  const d = new Date(/[zZ]|[+-]\d\d:?\d\d$/.test(iso) ? iso : `${iso}Z`);
+  if (Number.isNaN(d.getTime())) return iso.slice(0, 16).replace('T', ' ');
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }

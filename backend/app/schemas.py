@@ -60,6 +60,31 @@ class ShopIn(BaseModel):
     address: str | None = None
 
 
+class PasswordChangeIn(BaseModel):
+    current_password: str
+    new_password: str = Field(min_length=6)
+
+
+class ForgotIn(BaseModel):
+    phone: str = Field(min_length=6, max_length=20)
+
+
+class ResetIn(BaseModel):
+    phone: str = Field(min_length=6, max_length=20)
+    code: str = Field(min_length=4, max_length=10)
+    new_password: str = Field(min_length=6)
+
+
+class AuditOut(ORM):
+    id: int
+    user_name: str | None
+    action: str
+    entity_id: int | None
+    detail: str | None
+    ip: str | None
+    created_at: datetime
+
+
 class SwitchIn(BaseModel):
     business_id: int
 

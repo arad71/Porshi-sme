@@ -4,6 +4,9 @@
 services:
   caddy:
     image: caddy:2-alpine
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }
     environment:
       DOMAIN: ${DOMAIN:?set DOMAIN in .env}
     ports:

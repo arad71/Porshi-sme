@@ -6,6 +6,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
 
+from .. import audit
 from ..database import get_db
 from ..models import Business, Customer, Expense, OnlineOrder, Product, Purchase, PurchaseItem, Sale, SaleItem, Supplier
 from ..schemas import ExpenseIn, ExpenseOut, PurchaseIn, PurchaseOut, SaleIn, SaleOut
@@ -82,6 +83,8 @@ def create_sale(data: SaleIn, user: Ctx = Depends(current_user), db: Session = D
         order.status, order.sale_id = "completed", sale.id
     db.commit()
     db.refresh(sale)
+    audit.record(db, user, "sale.create", sale.id, f"{sale.invoice_no} ৳{sale.total} due ৳{sale.due}"
+                 + (f" (online order #{order.order_no})" if order else ""))
     return sale
 
 
@@ -134,6 +137,7 @@ def create_purchase(data: PurchaseIn, user: Ctx = Depends(current_user), db: Ses
     db.add(purchase)
     db.commit()
     db.refresh(purchase)
+    audit.record(db, user, "purchase.create", purchase.id, f"৳{purchase.total} due ৳{purchase.due}")
     return purchase
 
 
@@ -153,6 +157,7 @@ def create_expense(data: ExpenseIn, user: Ctx = Depends(current_user), db: Sessi
     db.add(e)
     db.commit()
     db.refresh(e)
+    audit.record(db, user, "expense.create", e.id, f"{e.category} ৳{e.amount}")
     return e
 
 
@@ -172,5 +177,7 @@ def delete_expense(expense_id: int, user: Ctx = Depends(current_user), db: Sessi
     e = db.get(Expense, expense_id)
     if not e or e.business_id != user.business_id:
         raise HTTPException(404, "Expense not found")
+    detail = f"{e.category} ৳{e.amount} {e.expense_date}"
     db.delete(e)
     db.commit()
+    audit.record(db, user, "expense.delete", expense_id, detail)

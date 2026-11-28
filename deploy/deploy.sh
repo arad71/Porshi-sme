@@ -13,7 +13,10 @@
 #      if another web server already uses them, keeps the site on 127.0.0.1:<WEB_PORT> and prints
 #      the config to add to that web server
 #   5. builds and starts everything, waits for the health check
-#   6. installs a daily database backup (02:30, keeps 14 days)
+#   6. encrypted daily database backup (02:30; 14 days here, 30 days off-site if configured)
+#      and a monthly test that the newest backup really restores
+#
+# Server hardening (firewall, fail2ban, SSH) is separate and run by hand: deploy/harden.sh
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
@@ -58,6 +61,31 @@ else
   say "Keeping existing .env (secrets unchanged)"
   set_env DOMAIN "$DOMAIN"
 fi
+# settings added by later versions: fill in on existing servers, never overwrite
+envget() { grep -E "^$1=" .env | tail -1 | cut -d= -f2- || true; }
+if [ -z "$(envget APP_DB_PASSWORD)" ]; then
+  set_env APP_DB_PASSWORD "$(openssl rand -hex 24)"
+  echo "    added APP_DB_PASSWORD (restricted database role for the API)"
+fi
+for k in BACKUP_S3_PROVIDER BACKUP_S3_ENDPOINT BACKUP_S3_BUCKET BACKUP_S3_ACCESS_KEY BACKUP_S3_SECRET_KEY; do
+  grep -q "^$k=" .env || echo "$k=" >> .env
+done
+grep -q "^BACKUP_S3_PREFIX=" .env || echo "BACKUP_S3_PREFIX=porshi-sme" >> .env
+chmod 600 .env
+
+# Backup encryption key (age). The private key stays root-only on this server for restores and the
+# monthly restore test; you must ALSO keep a copy elsewhere, or backups are useless if the server dies.
+KEYFILE=/root/porshi-sme-backup-key.txt
+if ! command -v age >/dev/null 2>&1; then
+  say "Installing age (backup encryption)"
+  apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq age >/dev/null
+fi
+NEW_KEY=0
+if [ ! -f "$KEYFILE" ]; then
+  (umask 077; age-keygen -o "$KEYFILE" 2>/dev/null)
+  NEW_KEY=1
+fi
+set_env BACKUP_AGE_RECIPIENT "$(age-keygen -y "$KEYFILE")"
 
 # ---------------------------------------------------------------- 3. DNS check
 say "Checking DNS for $DOMAIN"
@@ -139,10 +167,22 @@ done
 echo "    OK: http://127.0.0.1:$PORT/api/health"
 
 # ---------------------------------------------------------------- 7. backups
-chmod +x deploy/backup.sh deploy/update.sh
-CRON="30 2 * * * root $REPO_DIR/deploy/backup.sh >> /var/log/porshi-sme-backup.log 2>&1"
-echo "$CRON" > /etc/cron.d/porshi-sme-backup
-say "Daily database backup installed (/var/backups/porshi-sme, 02:30, 14 days kept)"
+chmod +x deploy/*.sh
+{
+  echo "30 2 * * * root $REPO_DIR/deploy/backup.sh >> /var/log/porshi-sme-backup.log 2>&1"
+  echo "30 3 1 * * root $REPO_DIR/deploy/restore-test.sh >> /var/log/porshi-sme-backup.log 2>&1"
+} > /etc/cron.d/porshi-sme-backup
+say "Encrypted daily backup (02:30) and monthly restore test installed"
+if [ -z "$(envget BACKUP_S3_BUCKET)" ]; then
+  warn "Off-site backups not configured yet: fill BACKUP_S3_* in .env (README: Backups), then run deploy/backup.sh"
+fi
+if [ "$NEW_KEY" -eq 1 ]; then
+  warn "IMPORTANT: save this backup key now (password manager or a printed copy)."
+  warn "Without it, encrypted backups cannot be restored if this server is lost:"
+  echo
+  cat "$KEYFILE"
+  echo
+fi
 
 # ---------------------------------------------------------------- done
 if [ "$MODE" = proxy ]; then

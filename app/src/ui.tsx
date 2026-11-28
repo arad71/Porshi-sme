@@ -154,7 +154,7 @@ export function confirm(msg: string, okLabel = 'OK', cancelLabel = 'Cancel'): Pr
 export function useErrorMessage() {
   const { t } = useI18n();
   return (e: unknown) => {
-    if (e instanceof ApiError) return e.status === 0 ? t.networkError : e.message;
+    if (e instanceof ApiError) return e.status === 0 ? t.networkError : e.status === 429 ? t.tooMany : e.message;
     return t.error;
   };
 }

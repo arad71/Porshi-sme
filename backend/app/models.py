@@ -26,11 +26,14 @@ class User(Base):
     __tablename__ = "users"
     id: Mapped[int] = mapped_column(primary_key=True)
     # the shop opened by default at login (last one used). Access is decided by Membership, not this column.
-    business_id: Mapped[int] = mapped_column(ForeignKey("businesses.id"), index=True)
+    # Empty only for an account whose last shop was deleted while other shops still reference it.
+    business_id: Mapped[int | None] = mapped_column(ForeignKey("businesses.id"), index=True)
     name: Mapped[str] = mapped_column(String(120))
     phone: Mapped[str] = mapped_column(String(20), unique=True, index=True)
     password_hash: Mapped[str] = mapped_column(String(200))
     role: Mapped[str] = mapped_column(String(20), default="owner")  # legacy; per-shop role lives in Membership
+    # bumped on password change/reset: every token issued before is rejected ("log out everywhere")
+    token_version: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     business: Mapped[Business] = relationship()
 
 
@@ -218,3 +221,36 @@ class OnlineOrderItem(Base):
     qty: Mapped[Decimal] = mapped_column(Qty)
     unit_price: Mapped[Decimal] = mapped_column(Money)
     line_total: Mapped[Decimal] = mapped_column(Money)
+
+
+class LoginAttempt(Base):
+    """Failed logins / reset requests, for rate limiting (kept in the DB so limits survive restarts)."""
+    __tablename__ = "login_attempts"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    key: Mapped[str] = mapped_column(String(80), index=True)  # e.g. "login:01711..." or "ip:1.2.3.4"
+    created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), index=True)
+
+
+class PasswordReset(Base):
+    __tablename__ = "password_resets"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    code_hash: Mapped[str] = mapped_column(String(100))
+    expires_at: Mapped[datetime] = mapped_column(DateTime)
+    attempts: Mapped[int] = mapped_column(Integer, default=0)
+    used: Mapped[bool] = mapped_column(Boolean, default=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
+
+
+class AuditLog(Base):
+    """Who did what in a shop. Append-only from the app's point of view."""
+    __tablename__ = "audit_log"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    business_id: Mapped[int] = mapped_column(ForeignKey("businesses.id"), index=True)
+    user_id: Mapped[int | None] = mapped_column(Integer)
+    user_name: Mapped[str | None] = mapped_column(String(120))
+    action: Mapped[str] = mapped_column(String(40))     # e.g. sale.create, product.update, staff.remove
+    entity_id: Mapped[int | None] = mapped_column(Integer)
+    detail: Mapped[str | None] = mapped_column(String(500))
+    ip: Mapped[str | None] = mapped_column(String(64))
+    created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), index=True)

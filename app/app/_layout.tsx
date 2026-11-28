@@ -37,10 +37,14 @@ function RootStack() {
         <Stack.Screen name="website" options={{ title: t.myWebsite }} />
         <Stack.Screen name="orders" options={{ title: t.onlineOrders }} />
         <Stack.Screen name="order/[id]" options={{ title: t.orderNo }} />
+        <Stack.Screen name="password" options={{ title: t.changePassword }} />
+        <Stack.Screen name="activity" options={{ title: t.activity }} />
+        <Stack.Screen name="delete-shop" options={{ title: t.deleteShop }} />
       </Stack.Protected>
       <Stack.Protected guard={!user}>
         <Stack.Screen name="login" options={{ headerShown: false }} />
         <Stack.Screen name="register" options={{ title: t.register }} />
+        <Stack.Screen name="forgot" options={{ title: t.forgot }} />
       </Stack.Protected>
     </Stack>
   );

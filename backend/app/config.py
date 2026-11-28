@@ -5,6 +5,11 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
     database_url: str = "postgresql+psycopg://sme:sme@localhost:5432/sme"
+    # owner account used only for schema migrations; the API itself runs as a restricted role
+    # (see migration 0004). Empty = use database_url (development / SQLite).
+    migration_database_url: str = ""
+    auto_migrate: bool = True  # run migrations when the API starts (docker runs them before start instead)
+    app_db_password: str = ""  # password for the restricted sme_app role (PostgreSQL only)
     jwt_secret: str = "change-me-in-production-use-a-long-random-string"
     jwt_algorithm: str = "HS256"
     access_token_minutes: int = 60 * 24 * 30  # 30 days: shopkeepers shouldn't re-login daily

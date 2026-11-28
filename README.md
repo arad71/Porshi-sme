@@ -34,7 +34,7 @@ kushtia-sme/
 │   ├── assets/             site.css, site.js, config.js (contact details), screenshots, logo
 │   └── downloads/          APK + latest.json (written by scripts/publish-apk.sh)
 ├── web/                nginx container: website + web app + downloads + /api proxy
-├── deploy/             deploy.sh, update.sh, backup.sh, Caddyfile (HTTPS)
+├── deploy/             deploy, update, backup, restore, restore-test, harden scripts; Caddyfile (HTTPS)
 ├── scripts/publish-apk.sh  put a built APK on the website
 └── docker-compose.yml  Postgres + API + web
 ```
@@ -67,7 +67,9 @@ pip install -r requirements.txt
 # quick start with SQLite (no Postgres needed):
 DATABASE_URL=sqlite:///./dev.db uvicorn app.main:app --reload --host 0.0.0.0
 # API docs: http://localhost:8000/api/docs
-pytest -q   # run tests
+pytest -q   # run tests (SQLite)
+# like production, incl. row-level security (needs a PostgreSQL you can reset):
+# TEST_PG_OWNER_URL=postgresql+psycopg://sme@localhost:5432/sme_test pytest -q
 ```
 
 **2. App**
@@ -120,17 +122,62 @@ shows it). Let's Encrypt allows about 50 new certificates per week for `porshi.t
 growing; beyond that switch to one wildcard certificate (needs a Caddy build with your DNS provider's plugin).
 Shop websites need Caddy to own ports 80/443; with your own nginx they only work under `/s/<shop>/`.
 
-**Updating** after new code is pushed to GitHub: `cd /opt/porshi-sme && ./deploy/update.sh` (backs up first).
-
-**Backups:** daily at 02:30 to `/var/backups/porshi-sme` (14 days kept). Copy them off the server too
-(e.g. Contabo snapshots or `rsync` to another machine) — a backup on the same disk won't survive a disk failure.
-Restore: `gunzip -c /var/backups/porshi-sme/sme-<date>.sql.gz | docker compose exec -T db psql -U sme sme`
+**Updating** after new code is pushed to GitHub: `cd /opt/porshi-sme && ./deploy/update.sh`
+(backs up first, then pulls, migrates the database and restarts).
 
 **Before real customers:** fill in `website/assets/config.js` (contact details) and check the pricing card
 features in `website/index.html`.
 
 **Other domain / local test:** `DOMAIN=example.com ./deploy/deploy.sh`; locally `docker compose up --build`
 then http://localhost:8080.
+
+## Security & data protection
+How shops' data is kept apart, safe and private (one shared PostgreSQL database for all shops):
+
+| Layer | What it does |
+|---|---|
+| **Row-level security** | The API connects as `sme_app`, a database role that is not the table owner and cannot bypass RLS. Every transaction tells PostgreSQL which shop it is for (`app.business_id`), and policies on every shop table only allow that shop's rows — so even a bug that forgets a filter can't read or change another shop's data. With no shop set it sees nothing. Migrations and backups use the owner role `sme`. Tested in `test_row_level_security_blocks_other_shops`. |
+| **Indexes** | Combined (shop, date) indexes match how every screen queries, so each shop stays fast no matter how many shops share the database. |
+| **Versioned migrations** | Alembic (`backend/alembic/versions`). Run automatically before the API starts; servers created before migrations existed are adopted in place. New schema change: edit `app/models.py`, then `alembic revision --autogenerate -m "..."` and review the file. |
+| **Logins** | 5 wrong passwords per number (30 per IP) → locked 15 minutes. Forgot password → 6-digit SMS code (10 min, 5 tries, single use, same reply for unknown numbers). Changing/resetting a password signs out every other device; "Log out on all devices" in More. |
+| **Activity log** | Sales, purchases, price/stock changes, deletions, payments, staff changes, website/order changes, exports — who, when, from which IP. Owners: More → Activity log. |
+| **Shop's own data** | Owners can download everything (zip of Excel-readable CSVs) and permanently delete the shop (More). Privacy policy: `/privacy.html`. |
+| **Backups** | Encrypted daily, 14 days on the server, 30 days off-site; monthly automatic restore test. See below. |
+| **Server** | Database not reachable from the internet; container logs capped; `deploy/harden.sh` for firewall, fail2ban, automatic security updates, SSH keys only. |
+
+### Backups
+Daily at 02:30: `pg_dump` → gzip → encrypted with [age](https://age-encryption.org) → `/var/backups/porshi-sme`
+(14 days) → copied off-site (30 days) if configured. On the 1st of each month `restore-test.sh` restores the
+newest backup into a throw-away database and compares row counts; result in
+`/var/backups/porshi-sme/LAST_RESTORE_TEST`, log in `/var/log/porshi-sme-backup.log`.
+
+**The key.** `deploy.sh` creates `/root/porshi-sme-backup-key.txt` and prints it once. **Save a copy outside the
+server** (password manager or printed in a safe place). If the server is lost, backups can only be opened with it.
+
+**Off-site storage** (strongly recommended — a backup on the same disk dies with the disk). Any S3-compatible
+storage works; e.g. Contabo Object Storage or Backblaze B2. Create a bucket and an access key, then in `.env`:
+```
+BACKUP_S3_PROVIDER=Other            # Contabo/Wasabi/MinIO: Other · Backblaze: Other · AWS: AWS
+BACKUP_S3_ENDPOINT=https://eu2.contabostorage.com   # your provider's S3 endpoint
+BACKUP_S3_BUCKET=porshi-backups
+BACKUP_S3_ACCESS_KEY=...
+BACKUP_S3_SECRET_KEY=...
+```
+Then `sudo ./deploy/backup.sh` to test. Only encrypted files are ever uploaded.
+
+**Restore** (replaces all current data; takes a safety backup first): `sudo ./deploy/restore.sh` (newest) or
+`sudo ./deploy/restore.sh /path/to/sme-YYYYmmdd-HHMM.sql.gz.age`. From off-site: download the file to the server
+first. On a new server: install, put the key at `/root/porshi-sme-backup-key.txt` (or `KEY=/path`), run
+`deploy.sh`, then `restore.sh FILE`.
+
+### Server hardening (run once, by hand)
+```bash
+sudo ./deploy/harden.sh                 # firewall (SSH, 80, 443 only), fail2ban, automatic security updates
+sudo ./deploy/harden.sh --allow 8080    # keep another public port open for your other services
+sudo ./deploy/harden.sh --ssh-keys-only # also turn off SSH passwords (only once your SSH key works)
+```
+It lists the ports currently open to the internet and asks before enabling the firewall, so other services on
+the server aren't cut off by surprise.
 
 ## Publishing the Android app on the website
 The website's Android button stays greyed out ("coming soon") until an APK is published.
@@ -167,14 +214,13 @@ Apple doesn't allow app downloads from websites. Options:
 4. Bangla SMS are sent as unicode; a long Bangla message can count as 2 SMS parts, so price quotas accordingly.
 
 ## Next steps (suggested order)
-1. **Alembic migrations** — replace `create_all` before the first paying shop. (Note: this update added a column to `sales` and a new `sms_logs` table; delete any old dev database before running.)
-2. **Offline for more actions** — currently only sales are queued offline; add payments, expenses and new customers.
-3. **Bluetooth thermal printer** (ESC/POS) for shops with a 58/80 mm printer.
-4. **Reports** — date-range sales, profit by product, expense by category, CSV export.
-5. **Shop website extras** — product photos, categories, delivery charge, order SMS/push to the owner,
+1. **Offline for more actions** — currently only sales are queued offline; add payments, expenses and new customers.
+2. **Bluetooth thermal printer** (ESC/POS) for shops with a 58/80 mm printer.
+3. **Reports** — date-range sales, profit by product, expense by category, CSV export.
+4. **Shop website extras** — product photos, categories, delivery charge, order SMS/push to the owner,
    online payment (bKash/Nagad).
-6. **Plans & billing** — enforce Basic/Business/Pro limits; collect subscriptions via bKash/Nagad.
-7. **Roles** — restrict staff from seeing profit / deleting.
-8. **Barcode scan** with `expo-camera`.
-9. **Hardening** — rate-limit login, password reset by OTP, backups.
-10. **Enforce plan limits** — the pricing page lists user counts per plan, but only SMS quotas are enforced in code so far.
+5. **Plans & billing** — enforce Basic/Business/Pro limits; collect subscriptions via bKash/Nagad.
+6. **Roles** — restrict staff from seeing profit / deleting.
+7. **Barcode scan** with `expo-camera`.
+8. **Two-step login for owners** (SMS code on new devices) and an admin console for you as the operator.
+9. **Enforce plan limits** — the pricing page lists user counts per plan, but only SMS quotas are enforced in code so far.

@@ -4,7 +4,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from .. import sms
+from .. import audit, sms
 from ..database import get_db
 from ..models import Customer, SmsLog
 from ..schemas import SmsLogOut, SmsResult
@@ -47,6 +47,8 @@ def _remind(db: Session, user: Ctx, customers: list[Customer]) -> SmsResult:
             sent += 1; remaining -= 1
         else:
             failed += 1; detail.append(f"{c.name}: gateway error")
+    if sent or failed:
+        audit.record(db, user, "sms.reminder", None, f"sent {sent}, failed {failed}")
     return SmsResult(sent=sent, skipped=skipped, failed=failed, remaining_quota=max(0, remaining), detail=detail)
 
 

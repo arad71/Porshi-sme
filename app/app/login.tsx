@@ -47,6 +47,7 @@ export default function Login() {
           <Field label={t.password} value={password} onChangeText={setPassword} secureTextEntry onSubmitEditing={submit} />
           <Button title={t.login} onPress={submit} loading={busy} />
         </Card>
+        <Link href="/forgot" style={{ textAlign: 'center', marginTop: 14, color: colors.muted }}>{t.forgot}</Link>
         <Link href="/register" style={{ textAlign: 'center', marginTop: 16, color: colors.primary, fontWeight: '600' }}>
           {t.noAccount}
         </Link>

@@ -17,7 +17,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from .. import sites, sms
-from ..database import get_db
+from ..database import get_db, set_tenant
 from ..models import Business, OnlineOrder, OnlineOrderItem, Product, ShopSite
 from ..schemas import PublicOrderIn
 
@@ -63,6 +63,7 @@ def _not_found() -> HTMLResponse:
 def _shop_page(db: Session, site: ShopSite | None, base: str, q: str | None) -> HTMLResponse:
     if not site or not site.enabled:
         return _not_found()
+    set_tenant(db, site.business_id)
     biz = db.get(Business, site.business_id)
     stmt = select(Product).where(Product.business_id == biz.id, Product.active.is_(True),
                                  Product.show_online.is_(True))
@@ -84,6 +85,7 @@ def _place_order(db: Session, site: ShopSite | None, data: PublicOrderIn, req: R
         raise HTTPException(404, "Shop not found")
     if not site.accept_orders:
         raise HTTPException(400, "এই দোকান এখন অনলাইন অর্ডার নিচ্ছে না")
+    set_tenant(db, site.business_id)
     if data.website:  # honeypot filled -> bot; pretend success, store nothing
         return {"ok": True, "order_no": 0, "total": "0"}
     if not sms.valid_bd_mobile(data.phone):

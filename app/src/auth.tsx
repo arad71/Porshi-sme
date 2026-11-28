@@ -13,6 +13,8 @@ interface AuthState {
   logout: () => Promise<void>;
   switchShop: (businessId: number) => Promise<void>;
   createShop: (data: { business_name: string; business_type: string; address?: string }) => Promise<void>;
+  /** use a token returned by password reset / change / shop deletion */
+  signInWith: (res: { access_token: string; user: User }) => Promise<void>;
 }
 
 /** Saved screen data belongs to one shop; drop it when the active shop changes. */
@@ -75,7 +77,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   };
 
   return (
-    <Ctx.Provider value={{ user, ready, login, register, logout, switchShop, createShop }}>{children}</Ctx.Provider>
+    <Ctx.Provider value={{ user, ready, login, register, logout, switchShop, createShop, signInWith: handle }}>{children}</Ctx.Provider>
   );
 }
 
