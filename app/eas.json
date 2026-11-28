@@ -7,11 +7,11 @@
     "apk": {
       "distribution": "internal",
       "android": { "buildType": "apk" },
-      "env": { "EXPO_PUBLIC_API_URL": "https://YOUR-DOMAIN/api" }
+      "env": { "EXPO_PUBLIC_API_URL": "https://dokan.porshi.tech/api" }
     },
     "production": {
       "android": { "buildType": "app-bundle" },
-      "env": { "EXPO_PUBLIC_API_URL": "https://YOUR-DOMAIN/api" }
+      "env": { "EXPO_PUBLIC_API_URL": "https://dokan.porshi.tech/api" }
     }
   }
 }

@@ -1,0 +1,143 @@
+#!/usr/bin/env bash
+# First-time (and repeatable) production deploy. Run on the server, as root, from the repo folder:
+#
+#   sudo ./deploy/deploy.sh                       # uses dokan.porshi.tech
+#   sudo DOMAIN=example.com ./deploy/deploy.sh    # another domain
+#
+# What it does:
+#   1. installs Docker if missing
+#   2. creates .env with random database password and JWT secret (only if .env doesn't exist)
+#   3. checks the domain's DNS points at this server
+#   4. HTTPS: if ports 80/443 are free, runs Caddy (automatic Let's Encrypt certificate);
+#      if another web server already uses them, keeps the site on 127.0.0.1:8080 and prints
+#      the config to add to that web server
+#   5. builds and starts everything, waits for the health check
+#   6. installs a daily database backup (02:30, keeps 14 days)
+set -euo pipefail
+
+cd "$(dirname "$0")/.."
+REPO_DIR="$(pwd)"
+DOMAIN="${DOMAIN:-dokan.porshi.tech}"
+
+say()  { printf '\n\033[1;36m==> %s\033[0m\n' "$*"; }
+warn() { printf '\033[1;33m!!  %s\033[0m\n' "$*"; }
+die()  { printf '\033[1;31mxx  %s\033[0m\n' "$*" >&2; exit 1; }
+
+[ "$(id -u)" -eq 0 ] || die "Run as root (sudo ./deploy/deploy.sh)"
+
+# ---------------------------------------------------------------- 1. Docker
+if ! command -v docker >/dev/null 2>&1; then
+  say "Installing Docker (official convenience script from get.docker.com)"
+  curl -fsSL https://get.docker.com | sh
+fi
+docker compose version >/dev/null 2>&1 || die "Docker Compose plugin missing (apt install docker-compose-plugin)"
+systemctl enable --now docker >/dev/null 2>&1 || true
+
+# ---------------------------------------------------------------- 2. .env
+set_env() {  # set_env KEY VALUE  (add or replace)
+  if grep -q "^$1=" .env 2>/dev/null; then sed -i "s|^$1=.*|$1=$2|" .env; else echo "$1=$2" >> .env; fi
+}
+if [ ! -f .env ]; then
+  say "Creating .env with new random secrets"
+  umask 077
+  cat > .env <<EOF
+DOMAIN=$DOMAIN
+DB_PASSWORD=$(openssl rand -hex 24)
+JWT_SECRET=$(openssl rand -hex 48)
+CORS_ORIGINS=https://$DOMAIN
+
+# SMS: "console" only logs. Set "http" + gateway details to really send (see README).
+SMS_PROVIDER=console
+SMS_HTTP_URL=
+SMS_API_KEY=
+SMS_SENDER_ID=
+EOF
+  chmod 600 .env
+else
+  say "Keeping existing .env (secrets unchanged)"
+  set_env DOMAIN "$DOMAIN"
+fi
+
+# ---------------------------------------------------------------- 3. DNS check
+say "Checking DNS for $DOMAIN"
+SERVER_IP="$(curl -4 -fsS --max-time 10 https://api.ipify.org || true)"
+DNS_IP="$(getent ahostsv4 "$DOMAIN" | awk 'NR==1{print $1}' || true)"
+echo "    this server : ${SERVER_IP:-unknown}"
+echo "    $DOMAIN : ${DNS_IP:-not found}"
+DNS_OK=1
+if [ -z "$DNS_IP" ]; then
+  DNS_OK=0
+  warn "$DOMAIN has no DNS record yet. Add an A record:  dokan  ->  ${SERVER_IP:-<server IP>}"
+elif [ -n "$SERVER_IP" ] && [ "$DNS_IP" != "$SERVER_IP" ]; then
+  DNS_OK=0
+  warn "$DOMAIN points to $DNS_IP, not this server ($SERVER_IP). Fix the A record (Cloudflare: set to 'DNS only' / grey cloud)."
+fi
+
+# ---------------------------------------------------------------- 4. HTTPS mode
+port_busy() { ss -ltnH "sport = :$1" 2>/dev/null | grep -q . ; }
+caddy_running() { docker compose ps --status running --services 2>/dev/null | grep -qx caddy; }
+
+if caddy_running || { ! port_busy 80 && ! port_busy 443; }; then
+  MODE=caddy
+  set_env COMPOSE_FILE "docker-compose.yml:docker-compose.caddy.yml"
+  say "Ports 80/443 free: Caddy will serve https://$DOMAIN with an automatic certificate"
+  [ "$DNS_OK" -eq 1 ] || warn "Certificate will only be issued once DNS points here. Caddy keeps retrying; re-run this script after fixing DNS if needed."
+else
+  MODE=proxy
+  set_env COMPOSE_FILE "docker-compose.yml"
+  say "Another web server already uses port 80/443 — site will listen on 127.0.0.1:8080"
+fi
+
+# ---------------------------------------------------------------- 5. build + start
+say "Building and starting (first build takes several minutes)"
+docker compose up -d --build --remove-orphans
+
+say "Waiting for the API to become healthy"
+for _ in $(seq 1 60); do
+  if curl -fsS --max-time 3 http://127.0.0.1:8080/api/health >/dev/null 2>&1; then OK=1; break; fi
+  sleep 3
+done
+[ "${OK:-0}" -eq 1 ] || { docker compose logs --tail 50 api web; die "Site did not come up on 127.0.0.1:8080 — see logs above"; }
+echo "    OK: http://127.0.0.1:8080/api/health"
+
+# ---------------------------------------------------------------- 6. backups
+chmod +x deploy/backup.sh deploy/update.sh
+CRON="30 2 * * * root $REPO_DIR/deploy/backup.sh >> /var/log/porshi-sme-backup.log 2>&1"
+echo "$CRON" > /etc/cron.d/porshi-sme-backup
+say "Daily database backup installed (/var/backups/porshi-sme, 02:30, 14 days kept)"
+
+# ---------------------------------------------------------------- done
+if [ "$MODE" = proxy ]; then
+  cat <<EOF
+
+Your server already has a web server on port 80/443. Add this site to it, then reload it.
+
+  --- nginx (e.g. /etc/nginx/sites-available/$DOMAIN) ---
+  server {
+      listen 80;
+      server_name $DOMAIN;
+      client_max_body_size 5m;
+      location / {
+          proxy_pass http://127.0.0.1:8080;
+          proxy_set_header Host \$host;
+          proxy_set_header X-Forwarded-For \$proxy_add_x_forwarded_for;
+          proxy_set_header X-Forwarded-Proto \$scheme;
+      }
+  }
+  then:  ln -s /etc/nginx/sites-available/$DOMAIN /etc/nginx/sites-enabled/ && nginx -t && systemctl reload nginx
+         certbot --nginx -d $DOMAIN          # free HTTPS certificate
+
+  --- Caddy already installed on the host (/etc/caddy/Caddyfile) ---
+  $DOMAIN {
+      reverse_proxy 127.0.0.1:8080
+  }
+  then:  systemctl reload caddy
+
+EOF
+fi
+
+say "Done"
+echo "    Website : https://$DOMAIN"
+echo "    Web app : https://$DOMAIN/app/"
+echo "    API docs: https://$DOMAIN/api/docs"
+echo "    Update later with: sudo ./deploy/update.sh"

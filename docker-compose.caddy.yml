@@ -1,0 +1,23 @@
+# Adds Caddy in front of the site: listens on 80/443 and gets a free Let's Encrypt
+# certificate for $DOMAIN automatically. Used when nothing else on the server owns ports 80/443.
+# deploy/deploy.sh enables it by writing COMPOSE_FILE=docker-compose.yml:docker-compose.caddy.yml to .env
+services:
+  caddy:
+    image: caddy:2-alpine
+    environment:
+      DOMAIN: ${DOMAIN:?set DOMAIN in .env}
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      - web
+    restart: unless-stopped
+
+volumes:
+  caddy_data:
+  caddy_config:

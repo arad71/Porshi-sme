@@ -33,6 +33,7 @@ kushtia-sme/
 │   ├── assets/             site.css, site.js, config.js (contact details), screenshots, logo
 │   └── downloads/          APK + latest.json (written by scripts/publish-apk.sh)
 ├── web/                nginx container: website + web app + downloads + /api proxy
+├── deploy/             deploy.sh, update.sh, backup.sh, Caddyfile (HTTPS)
 ├── scripts/publish-apk.sh  put a built APK on the website
 └── docker-compose.yml  Postgres + API + web
 ```
@@ -82,20 +83,45 @@ npm run ios               # iOS simulator (macOS), or Expo Go on iPhone
 cp .env.example .env      # set DB_PASSWORD and JWT_SECRET
 docker compose up --build
 # website: http://localhost:8080   web app: http://localhost:8080/app/   API docs: http://localhost:8080/api/docs
+# (production: see "Deploying to the server" below)
 ```
 
-## Going live on your own domain
-1. Rent a small VPS (1–2 GB RAM is enough to start), install Docker, point your domain's DNS at it.
-2. `cp .env.example .env`, set strong `DB_PASSWORD` and `JWT_SECRET`, then `docker compose up -d --build`.
-3. Put HTTPS in front of port 8080 (e.g. Caddy: `yourdomain.com { reverse_proxy localhost:8080 }` gets a free certificate automatically). HTTPS is required for phones to install and for the app to talk to the API safely.
-4. Edit `website/assets/config.js` with your phone / WhatsApp / email so the contact line appears.
-5. Check the pricing card features in `website/index.html` match what you will actually offer.
+## Deploying to the server (dokan.porshi.tech)
+Everything runs in Docker on one VPS (tested layout: Ubuntu on Contabo). HTTPS is automatic.
+
+**1. DNS** — at the DNS provider for `porshi.tech`, add an **A record**: name `dokan`, value = the server's IPv4.
+If the domain is on Cloudflare, set it to **DNS only** (grey cloud) so the certificate can be issued.
+
+**2. On the server** (SSH in as root):
+```bash
+git clone https://github.com/arad71/porshi-sme.git /opt/porshi-sme
+cd /opt/porshi-sme
+./deploy/deploy.sh
+```
+The script installs Docker if needed, creates `.env` with random secrets, checks DNS, starts everything and
+sets up a daily database backup. If nothing else on the server uses ports 80/443, it runs **Caddy**, which
+fetches a free Let's Encrypt certificate. If the server already runs nginx/Caddy for other sites, it leaves
+those alone, keeps this site on `127.0.0.1:8080` and prints the few lines to add to your existing web server.
+
+**3. Open** https://dokan.porshi.tech · web app https://dokan.porshi.tech/app/ · API docs https://dokan.porshi.tech/api/docs
+
+**Updating** after new code is pushed to GitHub: `cd /opt/porshi-sme && ./deploy/update.sh` (backs up first).
+
+**Backups:** daily at 02:30 to `/var/backups/porshi-sme` (14 days kept). Copy them off the server too
+(e.g. Contabo snapshots or `rsync` to another machine) — a backup on the same disk won't survive a disk failure.
+Restore: `gunzip -c /var/backups/porshi-sme/sme-<date>.sql.gz | docker compose exec -T db psql -U sme sme`
+
+**Before real customers:** fill in `website/assets/config.js` (contact details) and check the pricing card
+features in `website/index.html`.
+
+**Other domain / local test:** `DOMAIN=example.com ./deploy/deploy.sh`; locally `docker compose up --build`
+then http://localhost:8080.
 
 ## Publishing the Android app on the website
 The website's Android button stays greyed out ("coming soon") until an APK is published.
 ```bash
 cd app
-# 1. point the phone app at your server: edit eas.json -> EXPO_PUBLIC_API_URL = https://yourdomain.com/api
+# 1. eas.json already points the phone app at https://dokan.porshi.tech/api
 npm i -g eas-cli && eas login           # free Expo account
 eas build -p android --profile apk      # builds in Expo's cloud, gives you a download link for the .apk
 # 2. download that .apk to the server, then from the repo root:
