@@ -101,7 +101,7 @@ cd /opt/porshi-sme
 The script installs Docker if needed, creates `.env` with random secrets, checks DNS, starts everything and
 sets up a daily database backup. If nothing else on the server uses ports 80/443, it runs **Caddy**, which
 fetches a free Let's Encrypt certificate. If the server already runs nginx/Caddy for other sites, it leaves
-those alone, keeps this site on `127.0.0.1:8080` and prints the few lines to add to your existing web server.
+those alone, keeps this site on a local port (first free from 8080, or `WEB_PORT=9090 ./deploy/deploy.sh`) and prints the few lines to add to your existing web server.
 
 **3. Open** https://dokan.porshi.tech · web app https://dokan.porshi.tech/app/ · API docs https://dokan.porshi.tech/api/docs
 

@@ -14,8 +14,10 @@ echo "==> Rebuilding and restarting"
 docker compose up -d --build --remove-orphans
 docker image prune -f >/dev/null
 
+PORT="$(grep -E '^WEB_PORT=' .env | cut -d= -f2 || true)"
+PORT="${PORT:-8080}"
 for _ in $(seq 1 60); do
-  curl -fsS --max-time 3 http://127.0.0.1:8080/api/health >/dev/null 2>&1 && { echo "==> Healthy"; exit 0; }
+  curl -fsS --max-time 3 "http://127.0.0.1:$PORT/api/health" >/dev/null 2>&1 && { echo "==> Healthy"; exit 0; }
   sleep 3
 done
 docker compose logs --tail 50 api web

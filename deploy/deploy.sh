@@ -3,13 +3,14 @@
 #
 #   sudo ./deploy/deploy.sh                       # uses dokan.porshi.tech
 #   sudo DOMAIN=example.com ./deploy/deploy.sh    # another domain
+#   sudo WEB_PORT=9090 ./deploy/deploy.sh         # choose the local port (default: first free from 8080)
 #
 # What it does:
 #   1. installs Docker if missing
 #   2. creates .env with random database password and JWT secret (only if .env doesn't exist)
 #   3. checks the domain's DNS points at this server
 #   4. HTTPS: if ports 80/443 are free, runs Caddy (automatic Let's Encrypt certificate);
-#      if another web server already uses them, keeps the site on 127.0.0.1:8080 and prints
+#      if another web server already uses them, keeps the site on 127.0.0.1:<WEB_PORT> and prints
 #      the config to add to that web server
 #   5. builds and starts everything, waits for the health check
 #   6. installs a daily database backup (02:30, keeps 14 days)
@@ -73,9 +74,33 @@ elif [ -n "$SERVER_IP" ] && [ "$DNS_IP" != "$SERVER_IP" ]; then
   warn "$DOMAIN points to $DNS_IP, not this server ($SERVER_IP). Fix the A record (Cloudflare: set to 'DNS only' / grey cloud)."
 fi
 
-# ---------------------------------------------------------------- 4. HTTPS mode
+# ---------------------------------------------------------------- 4. local port
 port_busy() { ss -ltnH "sport = :$1" 2>/dev/null | grep -q . ; }
-caddy_running() { docker compose ps --status running --services 2>/dev/null | grep -qx caddy; }
+service_running() { docker compose ps --status running --services 2>/dev/null | grep -qx "$1"; }
+caddy_running() { service_running caddy; }
+
+# Port the site listens on locally (127.0.0.1 only). Reuse the saved one if it's ours or still free,
+# otherwise pick the first free port from 8080 up.
+SAVED_PORT="$(grep -E '^WEB_PORT=' .env | cut -d= -f2 || true)"
+WANT_PORT="${WEB_PORT:-$SAVED_PORT}"
+PORT=""
+if [ -n "$WANT_PORT" ]; then
+  if { [ "$WANT_PORT" = "$SAVED_PORT" ] && service_running web; } || ! port_busy "$WANT_PORT"; then
+    PORT="$WANT_PORT"
+  elif [ -n "${WEB_PORT:-}" ]; then
+    die "Port $WEB_PORT is already in use. Pick another: sudo WEB_PORT=<port> ./deploy/deploy.sh"
+  fi
+fi
+if [ -z "$PORT" ]; then
+  for p in $(seq 8080 8199); do
+    if ! port_busy "$p"; then PORT="$p"; break; fi
+  done
+  [ -n "$PORT" ] || die "No free port between 8080 and 8199. Set one: sudo WEB_PORT=<port> ./deploy/deploy.sh"
+fi
+set_env WEB_PORT "$PORT"
+say "Site will listen locally on 127.0.0.1:$PORT"
+
+# ---------------------------------------------------------------- 5. HTTPS mode
 
 if caddy_running || { ! port_busy 80 && ! port_busy 443; }; then
   MODE=caddy
@@ -85,22 +110,22 @@ if caddy_running || { ! port_busy 80 && ! port_busy 443; }; then
 else
   MODE=proxy
   set_env COMPOSE_FILE "docker-compose.yml"
-  say "Another web server already uses port 80/443 — site will listen on 127.0.0.1:8080"
+  say "Another web server already uses port 80/443 — add this site to it (see the end of this output)"
 fi
 
-# ---------------------------------------------------------------- 5. build + start
+# ---------------------------------------------------------------- 6. build + start
 say "Building and starting (first build takes several minutes)"
 docker compose up -d --build --remove-orphans
 
 say "Waiting for the API to become healthy"
 for _ in $(seq 1 60); do
-  if curl -fsS --max-time 3 http://127.0.0.1:8080/api/health >/dev/null 2>&1; then OK=1; break; fi
+  if curl -fsS --max-time 3 "http://127.0.0.1:$PORT/api/health" >/dev/null 2>&1; then OK=1; break; fi
   sleep 3
 done
-[ "${OK:-0}" -eq 1 ] || { docker compose logs --tail 50 api web; die "Site did not come up on 127.0.0.1:8080 — see logs above"; }
-echo "    OK: http://127.0.0.1:8080/api/health"
+[ "${OK:-0}" -eq 1 ] || { docker compose logs --tail 50 api web; die "Site did not come up on 127.0.0.1:$PORT — see logs above"; }
+echo "    OK: http://127.0.0.1:$PORT/api/health"
 
-# ---------------------------------------------------------------- 6. backups
+# ---------------------------------------------------------------- 7. backups
 chmod +x deploy/backup.sh deploy/update.sh
 CRON="30 2 * * * root $REPO_DIR/deploy/backup.sh >> /var/log/porshi-sme-backup.log 2>&1"
 echo "$CRON" > /etc/cron.d/porshi-sme-backup
@@ -118,7 +143,7 @@ Your server already has a web server on port 80/443. Add this site to it, then r
       server_name $DOMAIN;
       client_max_body_size 5m;
       location / {
-          proxy_pass http://127.0.0.1:8080;
+          proxy_pass http://127.0.0.1:$PORT;
           proxy_set_header Host \$host;
           proxy_set_header X-Forwarded-For \$proxy_add_x_forwarded_for;
           proxy_set_header X-Forwarded-Proto \$scheme;
@@ -129,7 +154,7 @@ Your server already has a web server on port 80/443. Add this site to it, then r
 
   --- Caddy already installed on the host (/etc/caddy/Caddyfile) ---
   $DOMAIN {
-      reverse_proxy 127.0.0.1:8080
+      reverse_proxy 127.0.0.1:$PORT
   }
   then:  systemctl reload caddy
 
