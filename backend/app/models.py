@@ -18,6 +18,9 @@ class Business(Base):
     business_type: Mapped[str] = mapped_column(String(50), default="retail")
     address: Mapped[str | None] = mapped_column(String(300))
     plan: Mapped[str] = mapped_column(String(20), default="basic")  # basic | business | pro
+    active: Mapped[bool] = mapped_column(Boolean, default=True, server_default="1")  # False = suspended by platform admin
+    phone: Mapped[str | None] = mapped_column(String(20))
+    notes: Mapped[str | None] = mapped_column(String(1000))  # platform admin's private notes (billing etc.)
     invoice_counter: Mapped[int] = mapped_column(Integer, default=0)
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
 
@@ -34,6 +37,8 @@ class User(Base):
     role: Mapped[str] = mapped_column(String(20), default="owner")  # legacy; per-shop role lives in Membership
     # bumped on password change/reset: every token issued before is rejected ("log out everywhere")
     token_version: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    # set when a platform admin creates the account or resets its password; cleared on first change
+    must_change_password: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0")
     business: Mapped[Business] = relationship()
 
 
@@ -251,6 +256,31 @@ class AuditLog(Base):
     user_name: Mapped[str | None] = mapped_column(String(120))
     action: Mapped[str] = mapped_column(String(40))     # e.g. sale.create, product.update, staff.remove
     entity_id: Mapped[int | None] = mapped_column(Integer)
+    detail: Mapped[str | None] = mapped_column(String(500))
+    ip: Mapped[str | None] = mapped_column(String(64))
+    created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), index=True)
+
+
+class PlatformAdmin(Base):
+    """Operators of the platform (not shop users). Create with: python -m app.admin_cli create"""
+    __tablename__ = "platform_admins"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(120))
+    phone: Mapped[str] = mapped_column(String(20), unique=True, index=True)
+    password_hash: Mapped[str] = mapped_column(String(200))
+    active: Mapped[bool] = mapped_column(Boolean, default=True)
+    token_version: Mapped[int] = mapped_column(Integer, default=0)
+    created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
+
+
+class AdminAudit(Base):
+    """Every change a platform admin makes."""
+    __tablename__ = "admin_audit"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    admin_id: Mapped[int | None] = mapped_column(Integer, index=True)
+    admin_name: Mapped[str | None] = mapped_column(String(120))
+    action: Mapped[str] = mapped_column(String(40))
+    business_id: Mapped[int | None] = mapped_column(Integer, index=True)
     detail: Mapped[str | None] = mapped_column(String(500))
     ip: Mapped[str | None] = mapped_column(String(64))
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), index=True)

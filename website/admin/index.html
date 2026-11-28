@@ -1,0 +1,135 @@
+<!DOCTYPE html>
+<html lang="bn">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <meta http-equiv="Content-Security-Policy"
+        content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'self'">
+  <title>হিসাব খাতা — প্ল্যাটফর্ম অ্যাডমিন</title>
+  <link rel="icon" href="/assets/logo.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/admin/admin.css">
+</head>
+<body>
+  <!-- login -->
+  <main id="login-view" class="login" hidden>
+    <form id="login-form" class="card narrow">
+      <img src="/assets/logo.svg" alt="" width="44" height="44">
+      <h1>প্ল্যাটফর্ম অ্যাডমিন</h1>
+      <p class="muted">শুধু হিসাব খাতা পরিচালনাকারীদের জন্য। দোকানের লগইন এখানে কাজ করবে না।</p>
+      <label>মোবাইল নম্বর <input name="phone" inputmode="tel" autocomplete="username" required></label>
+      <label>পাসওয়ার্ড <input name="password" type="password" autocomplete="current-password" required></label>
+      <p class="err" id="login-err" hidden></p>
+      <button class="btn primary" type="submit">লগইন</button>
+    </form>
+  </main>
+
+  <!-- app -->
+  <div id="app-view" hidden>
+    <header class="top">
+      <div class="brand"><img src="/assets/logo.svg" alt="" width="30" height="30"> হিসাব খাতা <span class="tag">অ্যাডমিন</span></div>
+      <div class="who"><span id="admin-name"></span> <button class="btn ghost small" id="logout" type="button">লগআউট</button></div>
+    </header>
+    <main class="wrap">
+      <section class="stats" id="stats"></section>
+      <div class="toolbar">
+        <input id="search" type="search" placeholder="দোকান, ঠিকানা, মালিকের নাম বা নম্বর খুঁজুন…" aria-label="খুঁজুন">
+        <select id="status" aria-label="অবস্থা">
+          <option value="">সব দোকান</option>
+          <option value="active">চালু</option>
+          <option value="suspended">স্থগিত</option>
+        </select>
+        <button class="btn primary" id="new-shop" type="button">+ নতুন দোকান</button>
+      </div>
+      <div class="card table-card">
+        <table>
+          <thead><tr><th>#</th><th>দোকান</th><th>প্ল্যান</th><th>অবস্থা</th><th>মালিক</th><th>কর্মচারী</th><th>ওয়েবসাইট</th><th>তৈরি</th></tr></thead>
+          <tbody id="rows"></tbody>
+        </table>
+        <p class="empty" id="empty" hidden>কোনো দোকান নেই</p>
+      </div>
+    </main>
+  </div>
+
+  <!-- create shop -->
+  <dialog id="create-dlg">
+    <form id="create-form" class="dlg">
+      <h2>নতুন দোকান</h2>
+      <fieldset>
+        <legend>দোকানের তথ্য</legend>
+        <label>দোকানের নাম * <input name="business_name" required maxlength="200"></label>
+        <div class="two">
+          <label>ধরন <select name="business_type"></select></label>
+          <label>প্ল্যান <select name="plan"></select></label>
+        </div>
+        <label>ঠিকানা <input name="address" maxlength="300"></label>
+        <label>দোকানের ফোন <input name="phone" inputmode="tel" maxlength="20"></label>
+        <label>নোট (শুধু অ্যাডমিন দেখবে) <textarea name="notes" rows="2" maxlength="1000"></textarea></label>
+      </fieldset>
+      <fieldset>
+        <legend>মালিক</legend>
+        <div class="two">
+          <label>নাম * <input name="owner_name" required maxlength="120"></label>
+          <label>মোবাইল নম্বর * <input name="owner_phone" required inputmode="tel" placeholder="01XXXXXXXXX"></label>
+        </div>
+        <label>পাসওয়ার্ড <input name="owner_password" type="text" minlength="6" autocomplete="off" placeholder="খালি রাখলে অস্থায়ী পাসওয়ার্ড তৈরি হবে"></label>
+        <p class="muted small">এই নম্বরে আগে থেকে অ্যাকাউন্ট থাকলে সেটিই ব্যবহার হবে, তার পাসওয়ার্ড বদলাবে না। নতুন অ্যাকাউন্ট প্রথম লগইনে নিজের পাসওয়ার্ড বেছে নেবে।</p>
+      </fieldset>
+      <p class="err" hidden></p>
+      <div class="actions"><button class="btn ghost" type="button" data-close>বাতিল</button><button class="btn primary" type="submit">দোকান তৈরি করুন</button></div>
+    </form>
+  </dialog>
+
+  <!-- shop detail -->
+  <dialog id="shop-dlg">
+    <div class="dlg wide">
+      <div class="dlg-head"><h2 id="shop-title"></h2><button class="btn ghost small" type="button" data-close>বন্ধ</button></div>
+      <div class="cols">
+        <form id="edit-form">
+          <h3>দোকানের তথ্য</h3>
+          <label>দোকানের নাম <input name="business_name" required maxlength="200"></label>
+          <div class="two">
+            <label>ধরন <select name="business_type"></select></label>
+            <label>প্ল্যান <select name="plan"></select></label>
+          </div>
+          <label>ঠিকানা <input name="address" maxlength="300"></label>
+          <label>দোকানের ফোন <input name="phone" inputmode="tel" maxlength="20"></label>
+          <label>নোট (শুধু অ্যাডমিন) <textarea name="notes" rows="3" maxlength="1000"></textarea></label>
+          <label class="check"><input type="checkbox" name="active"> দোকান চালু (বন্ধ করলে সবার লগইন ও ওয়েবসাইট বন্ধ হবে)</label>
+          <p class="err" hidden></p>
+          <button class="btn primary" type="submit">সেভ করুন</button>
+        </form>
+        <div>
+          <h3>মালিক ও কর্মচারী</h3>
+          <ul class="people" id="people"></ul>
+          <form id="owner-form" class="sub">
+            <h4>মালিক যোগ করুন</h4>
+            <div class="two">
+              <label>নাম <input name="name" required maxlength="120"></label>
+              <label>মোবাইল <input name="phone" required inputmode="tel" placeholder="01XXXXXXXXX"></label>
+            </div>
+            <label>পাসওয়ার্ড (নতুন অ্যাকাউন্টের জন্য) <input name="password" type="text" minlength="6" autocomplete="off" placeholder="খালি = অস্থায়ী পাসওয়ার্ড"></label>
+            <p class="err" hidden></p>
+            <button class="btn" type="submit">মালিক যোগ করুন</button>
+          </form>
+          <h3>অ্যাডমিন কার্যকলাপ</h3>
+          <ul class="log" id="shop-log"></ul>
+        </div>
+      </div>
+    </div>
+  </dialog>
+
+  <!-- one-time password -->
+  <dialog id="pw-dlg">
+    <div class="dlg">
+      <h2 id="pw-title"></h2>
+      <p id="pw-text"></p>
+      <div class="pw-box"><code id="pw-value"></code><button class="btn small" type="button" id="pw-copy">কপি</button></div>
+      <p class="muted small">এই পাসওয়ার্ড আর দেখানো হবে না। ব্যক্তিকে নিরাপদে জানিয়ে দিন — প্রথম লগইনে তিনি নিজের পাসওয়ার্ড বেছে নেবেন।</p>
+      <div class="actions"><button class="btn primary" type="button" data-close>ঠিক আছে</button></div>
+    </div>
+  </dialog>
+
+  <script src="/admin/admin.js"></script>
+</body>
+</html>

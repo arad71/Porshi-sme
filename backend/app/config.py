@@ -14,6 +14,9 @@ class Settings(BaseSettings):
     jwt_algorithm: str = "HS256"
     access_token_minutes: int = 60 * 24 * 30  # 30 days: shopkeepers shouldn't re-login daily
     cors_origins: str = "*"
+    # False: only a platform admin can create shops and owners (no public sign-up, owners can't add shops)
+    allow_self_signup: bool = False
+    admin_token_minutes: int = 60 * 12
     # main site domain; shop websites live at <slug>.<main_domain> (and optionally their own domain)
     main_domain: str = "localhost"
     server_ip: str = ""  # shown to shop owners when they connect their own domain

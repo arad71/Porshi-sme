@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session
 
 from .. import audit, ratelimit, sms
 from ..ratelimit import _now as utcnow
+from ..config import settings
 from ..database import get_db
 from ..models import Business, Membership, PasswordReset, User
 from ..schemas import (BusinessOut, ForgotIn, LoginIn, MemberOut, PasswordChangeIn, RegisterIn, ResetIn, ShopIn,
@@ -34,9 +35,11 @@ def user_out(db: Session, user: User, m: Membership) -> UserOut:
     ms = db.scalars(select(Membership).where(Membership.user_id == user.id).order_by(Membership.id)).all()
     return UserOut(
         id=user.id, name=user.name, phone=user.phone, role=m.role,
+        must_change_password=bool(user.must_change_password),
         business=BusinessOut.model_validate(m.business),
         shops=[ShopOut(id=x.business.id, name=x.business.name, business_type=x.business.business_type,
-                       address=x.business.address, plan=x.business.plan, role=x.role) for x in ms],
+                       address=x.business.address, plan=x.business.plan, role=x.role,
+                       active=x.business.active) for x in ms],
     )
 
 
@@ -58,8 +61,14 @@ def new_shop(db: Session, user: User, data: ShopIn | RegisterIn) -> Membership:
     return m
 
 
+def _self_signup_only():
+    if not settings.allow_self_signup:
+        raise HTTPException(403, "New shops are set up by Hisab Khata. Please contact us.")
+
+
 @router.post("/register", response_model=TokenOut)
 def register(data: RegisterIn, db: Session = Depends(get_db)):
+    _self_signup_only()
     phone = normalize_phone(data.phone)
     if db.scalar(select(User).where(User.phone == phone)):
         raise HTTPException(400, "Phone already registered. Log in, then add a new shop from More.")
@@ -77,8 +86,12 @@ def register(data: RegisterIn, db: Session = Depends(get_db)):
 
 
 def default_membership(db: Session, user: User) -> Membership | None:
-    return membership(db, user.id, user.business_id) or db.scalar(
-        select(Membership).where(Membership.user_id == user.id).order_by(Membership.id))
+    """Last used shop if still active, else the first active one, else any (login then says suspended)."""
+    m = membership(db, user.id, user.business_id) if user.business_id else None
+    if m and m.business.active:
+        return m
+    ms = db.scalars(select(Membership).where(Membership.user_id == user.id).order_by(Membership.id)).all()
+    return next((x for x in ms if x.business.active), m or (ms[0] if ms else None))
 
 
 @router.post("/login", response_model=TokenOut)
@@ -95,6 +108,8 @@ def login(data: LoginIn, req: Request, db: Session = Depends(get_db)):
         raise HTTPException(401, "Wrong phone or password")
     ratelimit.clear(db, k_phone)
     m = default_membership(db, user)
+    if m is not None and not m.business.active:
+        raise HTTPException(403, "This shop is suspended. Please contact support.")
     if m is None:
         raise HTTPException(403, "This account has no shop. Ask the shop owner to add you again.")
     return issue(db, user, m)
@@ -108,7 +123,9 @@ def me(ctx: Ctx = Depends(current_user), db: Session = Depends(get_db)):
 # ---------------- shops ----------------
 @router.post("/shops", response_model=TokenOut)
 def create_shop(data: ShopIn, ctx: Ctx = Depends(current_user), db: Session = Depends(get_db)):
-    """Open another shop under the same login; the new shop becomes the active one."""
+    """Open another shop under the same login; the new shop becomes the active one.
+    Only when self sign-up is enabled; otherwise the platform admin creates shops."""
+    _self_signup_only()
     m = new_shop(db, ctx.user, data)
     db.commit()
     return issue(db, ctx.user, m)
@@ -119,6 +136,8 @@ def switch_shop(data: SwitchIn, ctx: Ctx = Depends(current_user), db: Session = 
     m = membership(db, ctx.id, data.business_id)
     if m is None:
         raise HTTPException(403, "You don't have access to that shop")
+    if not m.business.active:
+        raise HTTPException(403, "This shop is suspended. Please contact support.")
     return issue(db, ctx.user, m)
 
 
@@ -176,6 +195,7 @@ def remove_member(user_id: int, ctx: Ctx = Depends(current_user), db: Session = 
 # ---------------- passwords ----------------
 def _new_password(db: Session, user: User, password: str) -> None:
     user.password_hash = hash_password(password)
+    user.must_change_password = False
     user.token_version = (user.token_version or 0) + 1  # every existing login is signed out
     db.commit()
 

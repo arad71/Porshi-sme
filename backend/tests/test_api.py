@@ -3,6 +3,7 @@ import tempfile
 
 # Default: throw-away SQLite. To test like production (PostgreSQL, restricted role, row-level security):
 #   TEST_PG_OWNER_URL=postgresql+psycopg://sme@localhost:5433/sme pytest
+os.environ.setdefault("ALLOW_SELF_SIGNUP", "true")  # most tests make shops quickly via sign-up
 PG_OWNER = os.environ.get("TEST_PG_OWNER_URL")
 if PG_OWNER:
     import sqlalchemy as _sa
@@ -535,3 +536,129 @@ def test_delete_shop_owner_without_staff_keeps_other_shop():
     assert r.status_code == 200, r.text
     assert r.json()["next"]["user"]["business"]["name"] == "Other"
     assert _login("01711000095").json()["user"]["business"]["name"] == "Other"
+
+
+
+# ---------------- platform admin ----------------
+def _admin_client(phone="01700000001", pw="admin-pass-123"):
+    from app.database import SessionLocal
+    from app.models import PlatformAdmin
+    from app.security import hash_password
+    with SessionLocal() as db:
+        if not db.query(PlatformAdmin).filter_by(phone=phone).first():
+            db.add(PlatformAdmin(name="Operator", phone=phone, password_hash=hash_password(pw), active=True))
+            db.commit()
+    c = TestClient(app)
+    r = c.post("/api/admin/login", json={"phone": phone, "password": pw})
+    assert r.status_code == 200, r.text
+    c.headers["Authorization"] = f"Bearer {r.json()['access_token']}"
+    return c
+
+
+def test_only_platform_admin_creates_shops(monkeypatch):
+    from app.config import settings
+    monkeypatch.setattr(settings, "allow_self_signup", False)
+    pub = TestClient(app)
+    assert pub.get("/api/public/config").json() == {"self_signup": False}
+    r = pub.post("/api/auth/register", json={"business_name": "X", "name": "X", "phone": "01711000100", "password": "secret123"})
+    assert r.status_code == 403
+
+    adm = _admin_client()
+    r = adm.post("/api/admin/shops", json={"business_name": "মা হার্ডওয়্যার", "business_type": "hardware",
+                                           "address": "কুষ্টিয়া", "plan": "business", "notes": "paid Dec",
+                                           "owner": {"name": "রফিক", "phone": "01711000101"}})
+    assert r.status_code == 200, r.text
+    created = r.json()
+    temp = created["owner"]["temporary_password"]
+    assert len(temp) == 8 and not created["owner"]["existing_account"]
+    shop_id = created["shop"]["id"]
+    assert created["shop"]["plan"] == "business" and created["shop"]["owners"][0]["phone"] == "01711000101"
+
+    # owner logs in with the temporary password and is asked to change it
+    login = TestClient(app).post("/api/auth/login", json={"phone": "01711000101", "password": temp}).json()
+    assert login["user"]["must_change_password"] is True and login["user"]["role"] == "owner"
+    owner = TestClient(app)
+    owner.headers["Authorization"] = f"Bearer {login['access_token']}"
+    r = owner.post("/api/auth/password", json={"current_password": temp, "new_password": "rafiq-own-1"})
+    assert r.json()["user"]["must_change_password"] is False
+    owner.headers["Authorization"] = f"Bearer {r.json()['access_token']}"
+
+    # owners can't create shops or make owners; they can add staff
+    assert owner.post("/api/auth/shops", json={"business_name": "Another"}).status_code == 403
+    assert owner.post("/api/auth/staff", json={"name": "S", "phone": "01722000101", "password": "staff123"}).status_code == 200
+    members = owner.get("/api/auth/members").json()
+    assert [m["role"] for m in members].count("owner") == 1
+
+    # admin adds a second owner (existing account: keeps own password) and promotes the staff member
+    other_shop = adm.post("/api/admin/shops", json={"business_name": "Other", "owner": {"name": "Karim", "phone": "01711000102", "password": "karim-pass"}}).json()
+    assert other_shop["owner"]["temporary_password"] is None
+    r = adm.post(f"/api/admin/shops/{shop_id}/owners", json={"name": "ignored", "phone": "01711000102"})
+    assert r.status_code == 200 and r.json()["existing_account"] and r.json()["temporary_password"] is None
+    staff_id = next(m["user_id"] for m in members if m["role"] == "staff")
+    assert adm.post(f"/api/admin/shops/{shop_id}/owners", json={"name": "S", "phone": "01722000101"}).status_code == 200
+    detail = adm.get(f"/api/admin/shops/{shop_id}").json()
+    assert sorted(o["phone"] for o in detail["owners"]) == ["01711000101", "01711000102", "01722000101"]
+    karim = TestClient(app).post("/api/auth/login", json={"phone": "01711000102", "password": "karim-pass"}).json()
+    assert len(karim["user"]["shops"]) == 2 and {s["role"] for s in karim["user"]["shops"]} == {"owner"}
+
+    # removing owners: never the last one; can demote to staff
+    assert adm.delete(f"/api/admin/shops/{shop_id}/owners/{staff_id}?keep_as_staff=true").status_code == 204
+    assert {m["user_id"]: m["role"] for m in adm.get(f"/api/admin/shops/{shop_id}").json()["members"]}[staff_id] == "staff"
+    only = other_shop["shop"]["id"]
+    karim_id = other_shop["owner"]["user_id"]
+    assert adm.delete(f"/api/admin/shops/{only}/owners/{karim_id}").status_code == 400
+
+    # edit details, plan, suspend
+    upd = {"business_name": "মা হার্ডওয়্যার অ্যান্ড ইলেকট্রিক", "business_type": "hardware", "address": "এন এস রোড",
+           "plan": "pro", "active": True}
+    assert adm.put(f"/api/admin/shops/{shop_id}", json=upd).json()["plan"] == "pro"
+    assert owner.get("/api/auth/me").json()["business"]["name"] == "মা হার্ডওয়্যার অ্যান্ড ইলেকট্রিক"
+    owner.put("/api/site", json={"slug": "ma-hardware"})
+    assert pub.get("/s/ma-hardware/").status_code == 200
+    adm.put(f"/api/admin/shops/{shop_id}", json=upd | {"active": False})
+    assert owner.get("/api/products").status_code == 403
+    assert TestClient(app).post("/api/auth/login", json={"phone": "01711000101", "password": "rafiq-own-1"}).status_code == 403
+    assert pub.get("/s/ma-hardware/").status_code == 404
+    assert pub.get("/api/public/tls-check?domain=ma-hardware.localhost").status_code == 404
+    # Karim still works in his other, active shop
+    k = TestClient(app).post("/api/auth/login", json={"phone": "01711000102", "password": "karim-pass"}).json()
+    assert k["user"]["business"]["id"] == only
+    adm.put(f"/api/admin/shops/{shop_id}", json=upd | {"active": True})
+    assert owner.get("/api/products").status_code == 200
+
+    # password reset for a locked-out owner
+    rid = adm.post(f"/api/admin/users/{created['owner']['user_id']}/reset-password").json()
+    assert owner.get("/api/products").status_code == 401  # old sessions end
+    again = TestClient(app).post("/api/auth/login", json={"phone": "01711000101", "password": rid["temporary_password"]}).json()
+    assert again["user"]["must_change_password"] is True
+
+    # list/search, stats, audit
+    assert any(s["id"] == shop_id for s in adm.get("/api/admin/shops?q=01711000101").json())
+    assert adm.get("/api/admin/shops?status=suspended").json() == [] or all(not s["active"] for s in adm.get("/api/admin/shops?status=suspended").json())
+    assert adm.get("/api/admin/stats").json()["shops"] >= 2
+    actions = [a["action"] for a in adm.get(f"/api/admin/audit?business_id={shop_id}").json()]
+    for a in ("shop.create", "owner.add", "owner.promote", "owner.demote", "shop.update", "user.reset_password"):
+        assert a in actions, a
+
+
+def test_admin_and_shop_tokens_are_separate():
+    adm = _admin_client("01700000002", "second-admin-pw")
+    shop = make_client("01711000110")
+    assert shop.get("/api/admin/shops").status_code == 401           # shop owner can't use admin API
+    assert adm.get("/api/products").status_code == 401                # admin token can't act inside a shop
+    assert TestClient(app).get("/api/admin/shops").status_code == 401
+    for _ in range(5):
+        TestClient(app).post("/api/admin/login", json={"phone": "01700000002", "password": "nope"})
+    assert TestClient(app).post("/api/admin/login", json={"phone": "01700000002", "password": "second-admin-pw"}).status_code == 429
+
+
+def test_admin_cli(monkeypatch, capsys):
+    from app import admin_cli
+    answers = iter(["CLI Admin", "01700000003"])
+    monkeypatch.setattr("builtins.input", lambda _: next(answers))
+    monkeypatch.setattr(admin_cli.getpass, "getpass", lambda _: "cli-password-1")
+    assert admin_cli.main(["create"]) == 0
+    assert admin_cli.main(["list"]) == 0 and "01700000003" in capsys.readouterr().out
+    assert TestClient(app).post("/api/admin/login", json={"phone": "01700000003", "password": "cli-password-1"}).status_code == 200
+    assert admin_cli.main(["disable", "01700000003"]) == 0
+    assert TestClient(app).post("/api/admin/login", json={"phone": "01700000003", "password": "cli-password-1"}).status_code == 401

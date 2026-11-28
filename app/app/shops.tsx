@@ -5,6 +5,7 @@ import { Text, View } from 'react-native';
 import { useAuth } from '../src/auth';
 import { useI18n } from '../src/i18n';
 import { useSync } from '../src/offline';
+import { usePublicConfig } from '../src/public-config';
 import { Button, Card, Chips, colors, Field, H, notify, Row, s, Screen, useErrorMessage } from '../src/ui';
 
 export default function Shops() {
@@ -12,6 +13,7 @@ export default function Shops() {
   const err = useErrorMessage();
   const { user, switchShop, createShop } = useAuth();
   const { pending } = useSync();
+  const { self_signup } = usePublicConfig();
   const [busyId, setBusyId] = useState<number | null>(null);
   const [form, setForm] = useState({ business_name: '', business_type: 'retail', address: '' });
   const [creating, setCreating] = useState(false);
@@ -53,17 +55,18 @@ export default function Shops() {
         <H>{t.myShops}</H>
         {shops.map((sh) => {
           const active = sh.id === user?.business.id;
+          const suspended = sh.active === false;
           return (
             <Row key={sh.id} left={sh.name}
-              sub={`${(t.bizTypes as Record<string, string>)[sh.business_type] ?? sh.business_type} · ${sh.role === 'owner' ? t.owner : t.staffRole}`}
-              right={busyId === sh.id ? '…' : active ? `✓ ${t.current}` : '›'}
-              rightColor={active ? colors.primary : undefined}
-              onPress={() => open(sh.id)} />
+              sub={`${(t.bizTypes as Record<string, string>)[sh.business_type] ?? sh.business_type} · ${sh.role === 'owner' ? t.owner : t.staffRole}${suspended ? ` · ${t.suspended}` : ''}`}
+              right={busyId === sh.id ? '…' : active ? `✓ ${t.current}` : suspended ? '✕' : '›'}
+              rightColor={active ? colors.primary : suspended ? colors.danger : undefined}
+              onPress={suspended ? () => notify(t.shopSuspendedMsg) : () => open(sh.id)} />
           );
         })}
         {pending > 0 && <Text style={[s.muted, { marginTop: 8 }]}>☁ {num(pending)} {t.pendingSync}</Text>}
       </Card>
-      <Card>
+      {self_signup && <Card>
         <H>{t.addShop}</H>
         <Field label={t.businessName} value={form.business_name} onChangeText={(v) => setForm({ ...form, business_name: v })} />
         <Text style={s.label}>{t.businessType}</Text>
@@ -72,7 +75,7 @@ export default function Shops() {
         <View style={{ marginTop: 4 }}>
           <Button title={`+ ${t.newShop}`} onPress={create} loading={creating} />
         </View>
-      </Card>
+      </Card>}
     </Screen>
   );
 }

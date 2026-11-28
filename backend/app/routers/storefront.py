@@ -60,8 +60,13 @@ def _not_found() -> HTMLResponse:
     return _render("shop_404.html", status=404, main=f"https://{sites.main_domain()}")
 
 
+def _live(site: ShopSite | None) -> bool:
+    """Website on, and the shop not suspended by the platform admin."""
+    return bool(site and site.enabled and site.business.active)
+
+
 def _shop_page(db: Session, site: ShopSite | None, base: str, q: str | None) -> HTMLResponse:
-    if not site or not site.enabled:
+    if not _live(site):
         return _not_found()
     set_tenant(db, site.business_id)
     biz = db.get(Business, site.business_id)
@@ -81,7 +86,7 @@ def _shop_page(db: Session, site: ShopSite | None, base: str, q: str | None) -> 
 
 
 def _place_order(db: Session, site: ShopSite | None, data: PublicOrderIn, req: Request) -> dict:
-    if not site or not site.enabled:
+    if not _live(site):
         raise HTTPException(404, "Shop not found")
     if not site.accept_orders:
         raise HTTPException(400, "এই দোকান এখন অনলাইন অর্ডার নিচ্ছে না")
@@ -158,6 +163,6 @@ def tls_check(domain: str, db: Session = Depends(get_db)):
     """Caddy asks before getting a certificate for an unknown hostname. Only real, enabled shop
     addresses get one, so nobody can make the server request certificates for random names."""
     site = sites.find_by_host(db, domain)
-    if site and site.enabled:
+    if _live(site):
         return Response(status_code=200)
     return Response(status_code=404)

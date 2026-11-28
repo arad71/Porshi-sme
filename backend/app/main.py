@@ -7,7 +7,7 @@ from .audit import client_ip, ip_from
 
 from .config import settings
 from . import migrate
-from .routers import account, auth, dashboard, products, site_admin, sms, storefront, transactions
+from .routers import account, admin, auth, dashboard, products, site_admin, sms, storefront, transactions
 from .routers.parties import customers_router, suppliers_router
 
 
@@ -30,7 +30,7 @@ app.add_middleware(
 )
 
 for r in (auth.router, products.router, customers_router, suppliers_router,
-          transactions.router, dashboard.router, sms.router, site_admin.router, account.router):
+          transactions.router, dashboard.router, sms.router, site_admin.router, account.router, admin.router):
     app.include_router(r, prefix="/api")
 app.include_router(storefront.router)  # public shop websites (no /api prefix)
 
@@ -47,3 +47,9 @@ async def remember_client_ip(request: Request, call_next):
 @app.get("/api/health")
 def health():
     return {"ok": True}
+
+
+@app.get("/api/public/config")
+def public_config():
+    """What the app should offer before login."""
+    return {"self_signup": settings.allow_self_signup}

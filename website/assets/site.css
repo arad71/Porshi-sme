@@ -149,6 +149,7 @@ h1 { font-size: clamp(36px, 5vw, 56px); font-weight: 700; color: var(--teal-dark
 
 /* final cta + footer */
 .final-cta { background: var(--teal-dark); color: #fff; padding: 64px 0; text-align: center; }
+.final-cta .cta-note { max-width: 36em; margin: -8px auto 22px; opacity: .92; font-size: 18px; }
 .final-cta h2 { font-size: clamp(28px, 3.4vw, 38px); margin-bottom: 24px; }
 .contact { margin: 22px 0 0; opacity: .9; }
 .contact a { color: #fff; font-weight: 600; }

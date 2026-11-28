@@ -20,8 +20,9 @@ export default function More() {
     <Screen>
       <Card>
         <H>{user?.business.name}</H>
-        <Row left={shopCount > 1 ? `${t.switchShop} / ${t.newShop}` : t.addShop}
-          sub={shopCount > 1 ? `${t.myShops}: ${shopCount}` : undefined} right="›" onPress={() => router.push('/shops')} />
+        {shopCount > 1 && (
+          <Row left={t.switchShop} sub={`${t.myShops}: ${shopCount}`} right="›" onPress={() => router.push('/shops')} />
+        )}
         <Row left={t.staff} sub={user?.role === 'owner' ? t.addStaff : undefined} right="›" onPress={() => router.push('/staff')} />
         <Row left={`🌐 ${t.myWebsite}`} right="›" onPress={() => router.push('/website')} />
         <Row left={`🛍 ${t.onlineOrders}`} right="›" onPress={() => router.push('/orders')} />

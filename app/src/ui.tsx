@@ -154,7 +154,13 @@ export function confirm(msg: string, okLabel = 'OK', cancelLabel = 'Cancel'): Pr
 export function useErrorMessage() {
   const { t } = useI18n();
   return (e: unknown) => {
-    if (e instanceof ApiError) return e.status === 0 ? t.networkError : e.status === 429 ? t.tooMany : e.message;
+    if (e instanceof ApiError) {
+      if (e.status === 0) return t.networkError;
+      if (e.status === 429) return t.tooMany;
+      if (e.status === 403 && /suspended/i.test(e.message)) return t.shopSuspendedMsg;
+      if (e.status === 403 && /set up by Hisab Khata/i.test(e.message)) return t.newShopContact;
+      return e.message;
+    }
     return t.error;
   };
 }

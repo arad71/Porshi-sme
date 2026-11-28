@@ -18,9 +18,13 @@ function RootStack() {
       </View>
     );
   }
+  const mustChange = !!user?.must_change_password;
   return (
     <Stack screenOptions={{ headerStyle: { backgroundColor: colors.primary }, headerTintColor: '#fff' }}>
-      <Stack.Protected guard={!!user}>
+      <Stack.Protected guard={!!user && mustChange}>
+        <Stack.Screen name="first-password" options={{ title: t.firstPasswordTitle, headerBackVisible: false }} />
+      </Stack.Protected>
+      <Stack.Protected guard={!!user && !mustChange}>
         <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
         <Stack.Screen name="product-form" options={{ title: t.newProduct, presentation: 'modal' }} />
         <Stack.Screen name="party-form" options={{ title: t.add, presentation: 'modal' }} />

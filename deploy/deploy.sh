@@ -202,8 +202,15 @@ add every custom shop domain by hand.
 EOF
 fi
 
+# ---------------------------------------------------------------- platform admin
+if [ -z "$(docker compose exec -T api python -m app.admin_cli list 2>/dev/null | tr -d '[:space:]')" ]; then
+  warn "No platform admin yet. Create yours (asks for name, mobile number and password):"
+  echo "      cd $REPO_DIR && docker compose exec api python -m app.admin_cli create"
+fi
+
 say "Done"
 echo "    Website : https://$DOMAIN"
 echo "    Web app : https://$DOMAIN/app/"
 echo "    API docs: https://$DOMAIN/api/docs"
+echo "    Admin   : https://$DOMAIN/admin/"
 echo "    Update later with: sudo ./deploy/update.sh"

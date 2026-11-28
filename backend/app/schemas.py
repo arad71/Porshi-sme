@@ -38,6 +38,7 @@ class ShopOut(BaseModel):
     address: str | None
     plan: str
     role: str  # this user's role in the shop
+    active: bool = True
 
 
 class UserOut(BaseModel):
@@ -45,6 +46,7 @@ class UserOut(BaseModel):
     name: str
     phone: str
     role: str               # role in the active shop
+    must_change_password: bool = False
     business: BusinessOut   # active shop
     shops: list[ShopOut]    # every shop this user can open
 

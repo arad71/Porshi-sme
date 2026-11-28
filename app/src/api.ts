@@ -74,9 +74,12 @@ export const api = {
 // ---- types (decimals arrive as strings from the API) ----
 export type Num = string | number;
 export interface Business { id: number; name: string; business_type: string; address: string | null; plan: string }
-export interface Shop { id: number; name: string; business_type: string; address: string | null; plan: string; role: string }
+export interface Shop { id: number; name: string; business_type: string; address: string | null; plan: string; role: string; active?: boolean }
 /** role and business describe the active shop; shops lists every shop this login can open */
-export interface User { id: number; name: string; phone: string; role: string; business: Business; shops?: Shop[] }
+export interface User {
+  id: number; name: string; phone: string; role: string; business: Business; shops?: Shop[];
+  must_change_password?: boolean;
+}
 export interface Member { user_id: number; name: string; phone: string; role: string }
 export interface Product {
   id: number; name: string; sku: string | null; unit: string;

@@ -30,6 +30,7 @@ services:
       MIGRATION_DATABASE_URL: postgresql+psycopg://sme:${DB_PASSWORD:-sme}@db:5432/sme
       APP_DB_PASSWORD: ${APP_DB_PASSWORD}
       AUTO_MIGRATE: "false"
+      ALLOW_SELF_SIGNUP: ${ALLOW_SELF_SIGNUP:-false}
       JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET in .env}
       CORS_ORIGINS: ${CORS_ORIGINS:-*}
       MAIN_DOMAIN: ${DOMAIN:-localhost}

@@ -4,6 +4,7 @@ import { Pressable, Text, View } from 'react-native';
 
 import { useAuth } from '../src/auth';
 import { DownloadAppLink } from '../src/download-link';
+import { usePublicConfig } from '../src/public-config';
 import { useI18n } from '../src/i18n';
 import { Button, Card, colors, Field, notify, Screen, useErrorMessage } from '../src/ui';
 
@@ -19,6 +20,7 @@ function LangToggle() {
 export default function Login() {
   const { t } = useI18n();
   const { login } = useAuth();
+  const { self_signup } = usePublicConfig();
   const err = useErrorMessage();
   const [phone, setPhone] = useState('');
   const [password, setPassword] = useState('');
@@ -48,9 +50,13 @@ export default function Login() {
           <Button title={t.login} onPress={submit} loading={busy} />
         </Card>
         <Link href="/forgot" style={{ textAlign: 'center', marginTop: 14, color: colors.muted }}>{t.forgot}</Link>
-        <Link href="/register" style={{ textAlign: 'center', marginTop: 16, color: colors.primary, fontWeight: '600' }}>
-          {t.noAccount}
-        </Link>
+        {self_signup ? (
+          <Link href="/register" style={{ textAlign: 'center', marginTop: 16, color: colors.primary, fontWeight: '600' }}>
+            {t.noAccount}
+          </Link>
+        ) : (
+          <Text style={{ textAlign: 'center', marginTop: 16, color: colors.muted }}>{t.newShopContact}</Text>
+        )}
         <DownloadAppLink />
       </View>
     </Screen>

@@ -11,6 +11,7 @@ One domain serves everything:
 | `/app/` | Web application (same app as on phones) |
 | `/downloads/hisab-khata.apk` | Android app for direct download |
 | `/api/` | Backend API (used by web app and phone apps) |
+| `/admin/` | Platform admin console (you): create shops, owners, plans, suspend |
 | `<shop>.dokan.porshi.tech` | Each shop's own website (also `dokan.porshi.tech/s/<shop>/`, and optionally the shop's own domain) |
 
 ```
@@ -43,7 +44,8 @@ kushtia-sme/
 
 | Module | Features |
 |---|---|
-| Accounts & shops | Register with mobile number (accepts `01…`, `+880…`). **One login can own or work in several shops**: add a shop from More, switch from the shop name on Home. Each shop's data, invoice numbers and plan are separate. Owners add/remove staff per shop (More → Staff); a person can be owner of one shop and staff in another with one password. Removing staff cuts their access immediately. |
+| Platform admin | **Only platform admins create shops**, edit shop details and plan, suspend/reactivate shops, add or remove owners (a shop can have several; a person can own several shops) and reset a locked-out user's password. Console at `/admin/`, separate login and tokens (shop logins never work there and admin logins can't open shop data), admins never see sales or customers, every admin action logged. New owners get a one-time password and must choose their own at first login. Public sign-up is off (`ALLOW_SELF_SIGNUP=false`). |
+| Accounts & shops | Log in with mobile number (accepts `01…`, `+880…`). **One login can own or work in several shops** (set up by the platform admin); switch from the shop name on Home. Each shop's data, invoice numbers and plan are separate. Owners add/remove staff per shop (More → Staff); a person can be owner of one shop and staff in another with one password. Removing staff cuts their access immediately. |
 | Sales | Tap-to-add cart, edit qty/price, discount, partial payment → *baki* on customer, auto invoice no. `INV-000001`, shareable memo |
 | Inventory | Products with units (kg, pcs, feet…), buy/sell price, stock auto-reduced on sale and increased on purchase, low-stock alerts, manual adjust |
 | Purchases | Stock-in from supplier, partial payment → payable to supplier, updates cost price |
@@ -130,6 +132,29 @@ features in `website/index.html`.
 
 **Other domain / local test:** `DOMAIN=example.com ./deploy/deploy.sh`; locally `docker compose up --build`
 then http://localhost:8080.
+
+## Platform admin
+Create your admin account on the server (asks for name, mobile number and a 10+ character password):
+```bash
+cd /opt/porshi-sme && docker compose exec api python -m app.admin_cli create
+docker compose exec api python -m app.admin_cli list        # see admins
+docker compose exec api python -m app.admin_cli disable 01XXXXXXXXX   # or enable / password
+```
+Then open `https://dokan.porshi.tech/admin/`.
+
+**New shop:** + New shop → shop details, plan, owner's name and mobile. Leave the password empty to get a
+one-time password (shown once) to give the owner; they must pick their own at first login. If the number
+already has an account (e.g. they own another shop), that account is used and its password is unchanged.
+
+**Owners:** open a shop → add owner (new or existing number), make a staff member an owner, turn an owner
+into staff, or remove an owner (a shop always keeps at least one). Owners themselves can only add staff.
+
+**Suspend** (untick "shop active"): owners and staff can't log in and the shop's website goes offline. Data is
+kept; tick it again to reactivate. **Reset password** gives a one-time password and signs the person out
+everywhere.
+
+Admins see shop details, plans and member names/numbers — not sales, customers or other records.
+To let people open shops themselves again, set `ALLOW_SELF_SIGNUP=true` in `.env` and restart.
 
 ## Security & data protection
 How shops' data is kept apart, safe and private (one shared PostgreSQL database for all shops):
