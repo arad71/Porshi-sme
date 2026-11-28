@@ -42,7 +42,7 @@ kushtia-sme/
 
 | Module | Features |
 |---|---|
-| Accounts | Register shop with mobile number, login (accepts `01…`, `+880…`), owner can add staff (API) |
+| Accounts & shops | Register with mobile number (accepts `01…`, `+880…`). **One login can own or work in several shops**: add a shop from More, switch from the shop name on Home. Each shop's data, invoice numbers and plan are separate. Owners add/remove staff per shop (More → Staff); a person can be owner of one shop and staff in another with one password. Removing staff cuts their access immediately. |
 | Sales | Tap-to-add cart, edit qty/price, discount, partial payment → *baki* on customer, auto invoice no. `INV-000001`, shareable memo |
 | Inventory | Products with units (kg, pcs, feet…), buy/sell price, stock auto-reduced on sale and increased on purchase, low-stock alerts, manual adjust |
 | Purchases | Stock-in from supplier, partial payment → payable to supplier, updates cost price |

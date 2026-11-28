@@ -11,6 +11,14 @@ interface AuthState {
   login: (phone: string, password: string) => Promise<void>;
   register: (data: Record<string, string>) => Promise<void>;
   logout: () => Promise<void>;
+  switchShop: (businessId: number) => Promise<void>;
+  createShop: (data: { business_name: string; business_type: string; address?: string }) => Promise<void>;
+}
+
+/** Saved screen data belongs to one shop; drop it when the active shop changes. */
+async function clearShopCache() {
+  const keys = (await AsyncStorage.getAllKeys()).filter((k) => k.startsWith('sme.cache:'));
+  await AsyncStorage.multiRemove(keys);
 }
 
 const Ctx = createContext<AuthState | null>(null);
@@ -55,8 +63,20 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const login = async (phone: string, password: string) =>
     handle(await api.post('/auth/login', { phone, password }));
   const register = async (data: Record<string, string>) => handle(await api.post('/auth/register', data));
+  const switchShop = async (businessId: number) => {
+    const res = await api.post<{ access_token: string; user: User }>('/auth/switch', { business_id: businessId });
+    await clearShopCache();
+    await handle(res);
+  };
+  const createShop = async (data: { business_name: string; business_type: string; address?: string }) => {
+    const res = await api.post<{ access_token: string; user: User }>('/auth/shops', data);
+    await clearShopCache();
+    await handle(res);
+  };
 
-  return <Ctx.Provider value={{ user, ready, login, register, logout }}>{children}</Ctx.Provider>;
+  return (
+    <Ctx.Provider value={{ user, ready, login, register, logout, switchShop, createShop }}>{children}</Ctx.Provider>
+  );
 }
 
 export function useAuth() {

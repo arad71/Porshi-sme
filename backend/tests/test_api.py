@@ -114,3 +114,94 @@ def test_sms_reminders():
     assert r2["sent"] == 0 and "24h" in r2["detail"][0]
     q = c.get("/api/sms/quota").json()
     assert q["used"] == 1 and q["remaining"] == q["monthly"] - 1
+
+
+def _auth(c, token):
+    c.headers["Authorization"] = f"Bearer {token}"
+
+
+def test_one_user_many_shops():
+    c = make_client("01711000010")
+    me = c.get("/api/auth/me").json()
+    shop_a = me["business"]["id"]
+    assert [s["id"] for s in me["shops"]] == [shop_a]
+    c.post("/api/products", json={"name": "Rod", "sale_price": 100})
+
+    # open a second shop: becomes active, starts empty
+    r = c.post("/api/auth/shops", json={"business_name": "রহিম ফার্মেসি", "business_type": "pharmacy"}).json()
+    _auth(c, r["access_token"])
+    shop_b = r["user"]["business"]["id"]
+    assert shop_b != shop_a and len(r["user"]["shops"]) == 2 and r["user"]["role"] == "owner"
+    assert c.get("/api/products").json() == []
+    c.post("/api/products", json={"name": "Napa", "sale_price": 12})
+    # invoice numbers are per shop
+    p = c.get("/api/products").json()[0]
+    assert c.post("/api/sales", json={"items": [{"product_id": p["id"], "qty": 1}]}).json()["invoice_no"] == "INV-000001"
+
+    # switch back: shop A's data only
+    r = c.post("/api/auth/switch", json={"business_id": shop_a}).json()
+    _auth(c, r["access_token"])
+    assert [x["name"] for x in c.get("/api/products").json()] == ["Rod"]
+
+    # next login opens the last used shop (A)
+    r = c.post("/api/auth/login", json={"phone": "01711000010", "password": "secret123"}).json()
+    assert r["user"]["business"]["id"] == shop_a
+
+    # can't switch into someone else's shop
+    other = make_client("01711000011")
+    foreign = other.get("/api/auth/me").json()["business"]["id"]
+    assert c.post("/api/auth/switch", json={"business_id": foreign}).status_code == 403
+    # a token for my shop can't be reused to reach another shop's product
+    their = other.post("/api/products", json={"name": "Secret", "sale_price": 1}).json()
+    assert c.put(f"/api/products/{their['id']}", json={"name": "x"}).status_code == 404
+
+
+def test_staff_across_shops():
+    owner = make_client("01711000020")
+    # brand-new staff member
+    r = owner.post("/api/auth/staff", json={"name": "Jamal", "phone": "01722000001", "password": "jamal123"})
+    assert r.status_code == 200, r.text
+    # someone who already owns a shop becomes staff here too; their password is untouched
+    other = make_client("01711000021")
+    r = owner.post("/api/auth/staff", json={"name": "ignored", "phone": "01711000021"})
+    assert r.status_code == 200 and r.json()["name"] != "ignored"
+    assert owner.post("/api/auth/staff", json={"name": "x", "phone": "01711000021"}).status_code == 400
+
+    login = TestClient(app).post("/api/auth/login", json={"phone": "01711000021", "password": "secret123"}).json()
+    assert len(login["user"]["shops"]) == 2
+    assert sorted(s["role"] for s in login["user"]["shops"]) == ["owner", "staff"]
+
+    members = owner.get("/api/auth/members").json()
+    assert {m["role"] for m in members} == {"owner", "staff"} and len(members) == 3
+
+    # staff can sell but can't manage staff
+    s = TestClient(app)
+    s.__enter__()
+    _auth(s, s.post("/api/auth/login", json={"phone": "01722000001", "password": "jamal123"}).json()["access_token"])
+    assert s.get("/api/products").status_code == 200
+    assert s.post("/api/auth/staff", json={"name": "y", "phone": "01722000009", "password": "abcdef"}).status_code == 403
+
+    # removing staff revokes their existing token immediately
+    jamal = next(m for m in members if m["phone"] == "01722000001")
+    assert owner.delete(f"/api/auth/members/{jamal['user_id']}").status_code == 204
+    assert s.get("/api/products").status_code == 401
+    me = owner.get("/api/auth/me").json()
+    assert owner.delete(f"/api/auth/members/{me['id']}").status_code == 400
+
+
+def test_backfill_existing_accounts():
+    """Accounts created before multi-shop support get a membership on startup."""
+    from app.database import SessionLocal
+    from app.migrations import backfill_memberships
+    from app.models import Business, Membership, User
+    from app.security import hash_password
+    with SessionLocal() as db:
+        b = Business(name="Old shop")
+        db.add(b); db.flush()
+        u = User(business_id=b.id, name="Old", phone="01799000001", password_hash=hash_password("oldpass1"), role="owner")
+        db.add(u); db.commit()
+        assert backfill_memberships(db) >= 1
+        assert backfill_memberships(db) == 0  # idempotent
+        assert db.query(Membership).filter_by(user_id=u.id, business_id=b.id, role="owner").count() == 1
+    r = TestClient(app).post("/api/auth/login", json={"phone": "01799000001", "password": "oldpass1"})
+    assert r.status_code == 200 and r.json()["user"]["shops"][0]["name"] == "Old shop"

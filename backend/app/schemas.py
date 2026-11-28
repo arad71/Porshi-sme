@@ -31,12 +31,22 @@ class BusinessOut(ORM):
     plan: str
 
 
-class UserOut(ORM):
+class ShopOut(BaseModel):
+    id: int
+    name: str
+    business_type: str
+    address: str | None
+    plan: str
+    role: str  # this user's role in the shop
+
+
+class UserOut(BaseModel):
     id: int
     name: str
     phone: str
-    role: str
-    business: BusinessOut
+    role: str               # role in the active shop
+    business: BusinessOut   # active shop
+    shops: list[ShopOut]    # every shop this user can open
 
 
 class TokenOut(BaseModel):
@@ -44,10 +54,27 @@ class TokenOut(BaseModel):
     user: UserOut
 
 
+class ShopIn(BaseModel):
+    business_name: str = Field(min_length=1, max_length=200)
+    business_type: str = "retail"
+    address: str | None = None
+
+
+class SwitchIn(BaseModel):
+    business_id: int
+
+
 class StaffIn(BaseModel):
-    name: str
+    name: str = Field(min_length=1, max_length=120)
     phone: str = Field(min_length=6, max_length=20)
-    password: str = Field(min_length=6)
+    password: str | None = Field(default=None, min_length=6)  # only needed if the phone is new
+
+
+class MemberOut(BaseModel):
+    user_id: int
+    name: str
+    phone: str
+    role: str
 
 
 # ---------- products ----------

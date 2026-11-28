@@ -1,14 +1,16 @@
+from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 
 import bcrypt
 import jwt
 from fastapi import Depends, HTTPException, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from .config import settings
 from .database import get_db
-from .models import User
+from .models import Business, Membership, User
 
 bearer = HTTPBearer(auto_error=False)
 
@@ -21,16 +23,34 @@ def verify_password(pw: str, hashed: str) -> bool:
     return bcrypt.checkpw(pw.encode(), hashed.encode())
 
 
-def create_token(user: User) -> str:
+def create_token(user_id: int, business_id: int) -> str:
+    """The token names the shop it was issued for; switching shop issues a new token."""
     exp = datetime.now(timezone.utc) + timedelta(minutes=settings.access_token_minutes)
-    payload = {"sub": str(user.id), "bid": user.business_id, "exp": exp}
+    payload = {"sub": str(user_id), "bid": business_id, "exp": exp}
     return jwt.encode(payload, settings.jwt_secret, algorithm=settings.jwt_algorithm)
+
+
+@dataclass
+class Ctx:
+    """The logged-in user acting inside one shop. Routers scope every query by business_id."""
+    id: int
+    name: str
+    phone: str
+    role: str
+    business_id: int
+    business: Business
+    user: User
+
+
+def membership(db: Session, user_id: int, business_id: int) -> Membership | None:
+    return db.scalar(select(Membership).where(Membership.user_id == user_id,
+                                              Membership.business_id == business_id))
 
 
 def current_user(
     creds: HTTPAuthorizationCredentials | None = Depends(bearer),
     db: Session = Depends(get_db),
-) -> User:
+) -> Ctx:
     if creds is None:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Not authenticated")
     try:
@@ -40,4 +60,8 @@ def current_user(
     user = db.get(User, int(payload["sub"]))
     if user is None:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "User not found")
-    return user
+    m = membership(db, user.id, int(payload.get("bid") or user.business_id))
+    if m is None:  # removed from this shop since the token was issued
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "No access to this shop")
+    return Ctx(id=user.id, name=user.name, phone=user.phone, role=m.role,
+               business_id=m.business_id, business=m.business, user=user)

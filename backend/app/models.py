@@ -25,12 +25,26 @@ class Business(Base):
 class User(Base):
     __tablename__ = "users"
     id: Mapped[int] = mapped_column(primary_key=True)
+    # the shop opened by default at login (last one used). Access is decided by Membership, not this column.
     business_id: Mapped[int] = mapped_column(ForeignKey("businesses.id"), index=True)
     name: Mapped[str] = mapped_column(String(120))
     phone: Mapped[str] = mapped_column(String(20), unique=True, index=True)
     password_hash: Mapped[str] = mapped_column(String(200))
-    role: Mapped[str] = mapped_column(String(20), default="owner")  # owner | staff
+    role: Mapped[str] = mapped_column(String(20), default="owner")  # legacy; per-shop role lives in Membership
     business: Mapped[Business] = relationship()
+
+
+class Membership(Base):
+    """Which shops a user can open, and their role in each. One user can own or work in many shops."""
+    __tablename__ = "memberships"
+    __table_args__ = (UniqueConstraint("user_id", "business_id", name="uq_membership"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    business_id: Mapped[int] = mapped_column(ForeignKey("businesses.id"), index=True)
+    role: Mapped[str] = mapped_column(String(20), default="owner")  # owner | staff
+    created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
+    business: Mapped[Business] = relationship()
+    user: Mapped[User] = relationship()
 
 
 class Product(Base):

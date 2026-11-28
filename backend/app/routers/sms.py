@@ -6,9 +6,9 @@ from sqlalchemy.orm import Session
 
 from .. import sms
 from ..database import get_db
-from ..models import Customer, SmsLog, User
+from ..models import Customer, SmsLog
 from ..schemas import SmsLogOut, SmsResult
-from ..security import current_user
+from ..security import Ctx, current_user
 
 router = APIRouter(tags=["sms"])
 THROTTLE = timedelta(hours=24)  # never remind the same customer twice in a day
@@ -20,7 +20,7 @@ def _used_this_month(db: Session, business_id: int) -> int:
         SmsLog.business_id == business_id, SmsLog.status == "sent", SmsLog.created_at >= start)) or 0
 
 
-def _remind(db: Session, user: User, customers: list[Customer]) -> SmsResult:
+def _remind(db: Session, user: Ctx, customers: list[Customer]) -> SmsResult:
     biz = user.business
     remaining = sms.plan_quota(biz.plan) - _used_this_month(db, biz.id)
     gw = sms.gateway()
@@ -51,7 +51,7 @@ def _remind(db: Session, user: User, customers: list[Customer]) -> SmsResult:
 
 
 @router.post("/customers/{customer_id}/remind", response_model=SmsResult)
-def remind_one(customer_id: int, user: User = Depends(current_user), db: Session = Depends(get_db)):
+def remind_one(customer_id: int, user: Ctx = Depends(current_user), db: Session = Depends(get_db)):
     c = db.get(Customer, customer_id)
     if not c or c.business_id != user.business_id:
         raise HTTPException(404, "Customer not found")
@@ -59,20 +59,20 @@ def remind_one(customer_id: int, user: User = Depends(current_user), db: Session
 
 
 @router.post("/customers/remind-all", response_model=SmsResult)
-def remind_all(user: User = Depends(current_user), db: Session = Depends(get_db)):
+def remind_all(user: Ctx = Depends(current_user), db: Session = Depends(get_db)):
     customers = db.scalars(select(Customer).where(
         Customer.business_id == user.business_id, Customer.balance > 0).order_by(Customer.balance.desc())).all()
     return _remind(db, user, list(customers))
 
 
 @router.get("/sms/logs", response_model=list[SmsLogOut])
-def logs(limit: int = 100, user: User = Depends(current_user), db: Session = Depends(get_db)):
+def logs(limit: int = 100, user: Ctx = Depends(current_user), db: Session = Depends(get_db)):
     return db.scalars(select(SmsLog).where(SmsLog.business_id == user.business_id)
                       .order_by(SmsLog.id.desc()).limit(min(limit, 500))).all()
 
 
 @router.get("/sms/quota")
-def quota(user: User = Depends(current_user), db: Session = Depends(get_db)):
+def quota(user: Ctx = Depends(current_user), db: Session = Depends(get_db)):
     total = sms.plan_quota(user.business.plan)
     used = _used_this_month(db, user.business_id)
     return {"plan": user.business.plan, "monthly": total, "used": used, "remaining": max(0, total - used)}

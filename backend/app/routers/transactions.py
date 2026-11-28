@@ -7,22 +7,22 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
 
 from ..database import get_db
-from ..models import Business, Customer, Expense, Product, Purchase, PurchaseItem, Sale, SaleItem, Supplier, User
+from ..models import Business, Customer, Expense, Product, Purchase, PurchaseItem, Sale, SaleItem, Supplier
 from ..schemas import ExpenseIn, ExpenseOut, PurchaseIn, PurchaseOut, SaleIn, SaleOut
-from ..security import current_user
+from ..security import Ctx, current_user
 
 router = APIRouter(tags=["transactions"])
 TWO = Decimal("0.01")
 
 
-def _product(db: Session, user: User, pid: int) -> Product:
+def _product(db: Session, user: Ctx, pid: int) -> Product:
     p = db.get(Product, pid, with_for_update=True)
     if not p or p.business_id != user.business_id:
         raise HTTPException(400, f"Unknown product {pid}")
     return p
 
 
-def _party(db: Session, model, user: User, pid: int | None):
+def _party(db: Session, model, user: Ctx, pid: int | None):
     if pid is None:
         return None
     obj = db.get(model, pid, with_for_update=True)
@@ -33,7 +33,7 @@ def _party(db: Session, model, user: User, pid: int | None):
 
 # ---------------- sales ----------------
 @router.post("/sales", response_model=SaleOut)
-def create_sale(data: SaleIn, user: User = Depends(current_user), db: Session = Depends(get_db)):
+def create_sale(data: SaleIn, user: Ctx = Depends(current_user), db: Session = Depends(get_db)):
     if data.client_ref:
         existing = db.scalar(select(Sale).where(Sale.business_id == user.business_id,
                                                 Sale.client_ref == data.client_ref))
@@ -77,7 +77,7 @@ def create_sale(data: SaleIn, user: User = Depends(current_user), db: Session = 
 
 @router.get("/sales", response_model=list[SaleOut])
 def list_sales(start: date | None = None, end: date | None = None, customer_id: int | None = None,
-               limit: int = 100, user: User = Depends(current_user), db: Session = Depends(get_db)):
+               limit: int = 100, user: Ctx = Depends(current_user), db: Session = Depends(get_db)):
     stmt = select(Sale).options(selectinload(Sale.items)).where(Sale.business_id == user.business_id)
     if start:
         stmt = stmt.where(Sale.sale_date >= start)
@@ -89,7 +89,7 @@ def list_sales(start: date | None = None, end: date | None = None, customer_id: 
 
 
 @router.get("/sales/{sale_id}", response_model=SaleOut)
-def get_sale(sale_id: int, user: User = Depends(current_user), db: Session = Depends(get_db)):
+def get_sale(sale_id: int, user: Ctx = Depends(current_user), db: Session = Depends(get_db)):
     s = db.get(Sale, sale_id)
     if not s or s.business_id != user.business_id:
         raise HTTPException(404, "Sale not found")
@@ -98,7 +98,7 @@ def get_sale(sale_id: int, user: User = Depends(current_user), db: Session = Dep
 
 # ---------------- purchases ----------------
 @router.post("/purchases", response_model=PurchaseOut)
-def create_purchase(data: PurchaseIn, user: User = Depends(current_user), db: Session = Depends(get_db)):
+def create_purchase(data: PurchaseIn, user: Ctx = Depends(current_user), db: Session = Depends(get_db)):
     supplier = _party(db, Supplier, user, data.supplier_id)
     items, total = [], Decimal(0)
     for line in data.items:
@@ -128,7 +128,7 @@ def create_purchase(data: PurchaseIn, user: User = Depends(current_user), db: Se
 
 
 @router.get("/purchases", response_model=list[PurchaseOut])
-def list_purchases(limit: int = 100, user: User = Depends(current_user), db: Session = Depends(get_db)):
+def list_purchases(limit: int = 100, user: Ctx = Depends(current_user), db: Session = Depends(get_db)):
     stmt = (select(Purchase).options(selectinload(Purchase.items))
             .where(Purchase.business_id == user.business_id)
             .order_by(Purchase.id.desc()).limit(min(limit, 500)))
@@ -137,7 +137,7 @@ def list_purchases(limit: int = 100, user: User = Depends(current_user), db: Ses
 
 # ---------------- expenses ----------------
 @router.post("/expenses", response_model=ExpenseOut)
-def create_expense(data: ExpenseIn, user: User = Depends(current_user), db: Session = Depends(get_db)):
+def create_expense(data: ExpenseIn, user: Ctx = Depends(current_user), db: Session = Depends(get_db)):
     e = Expense(business_id=user.business_id, category=data.category, amount=data.amount,
                 note=data.note, expense_date=data.expense_date or date.today())
     db.add(e)
@@ -148,7 +148,7 @@ def create_expense(data: ExpenseIn, user: User = Depends(current_user), db: Sess
 
 @router.get("/expenses", response_model=list[ExpenseOut])
 def list_expenses(start: date | None = None, end: date | None = None, limit: int = 200,
-                  user: User = Depends(current_user), db: Session = Depends(get_db)):
+                  user: Ctx = Depends(current_user), db: Session = Depends(get_db)):
     stmt = select(Expense).where(Expense.business_id == user.business_id)
     if start:
         stmt = stmt.where(Expense.expense_date >= start)
@@ -158,7 +158,7 @@ def list_expenses(start: date | None = None, end: date | None = None, limit: int
 
 
 @router.delete("/expenses/{expense_id}", status_code=204)
-def delete_expense(expense_id: int, user: User = Depends(current_user), db: Session = Depends(get_db)):
+def delete_expense(expense_id: int, user: Ctx = Depends(current_user), db: Session = Depends(get_db)):
     e = db.get(Expense, expense_id)
     if not e or e.business_id != user.business_id:
         raise HTTPException(404, "Expense not found")

@@ -4,7 +4,8 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from .config import settings
-from .database import Base, engine
+from .database import Base, SessionLocal, engine
+from .migrations import backfill_memberships
 from .routers import auth, dashboard, products, sms, transactions
 from .routers.parties import customers_router, suppliers_router
 
@@ -13,6 +14,8 @@ from .routers.parties import customers_router, suppliers_router
 async def lifespan(app: FastAPI):
     # MVP: create tables on boot. Switch to Alembic migrations before the first real customer.
     Base.metadata.create_all(engine)
+    with SessionLocal() as db:
+        backfill_memberships(db)
     yield
 
 

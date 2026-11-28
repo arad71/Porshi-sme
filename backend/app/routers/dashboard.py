@@ -6,9 +6,9 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from ..database import get_db
-from ..models import Customer, Expense, Payment, Product, Sale, SaleItem, Supplier, User
+from ..models import Customer, Expense, Payment, Product, Sale, SaleItem, Supplier
 from ..schemas import DashboardOut, DayPoint, TopProduct
-from ..security import current_user
+from ..security import Ctx, current_user
 
 router = APIRouter(prefix="/dashboard", tags=["dashboard"])
 
@@ -18,7 +18,7 @@ def _sum(db: Session, col, *where) -> Decimal:
 
 
 @router.get("", response_model=DashboardOut)
-def dashboard(user: User = Depends(current_user), db: Session = Depends(get_db)):
+def dashboard(user: Ctx = Depends(current_user), db: Session = Depends(get_db)):
     bid = user.business_id
     today = date.today()
     month_start = today.replace(day=1)

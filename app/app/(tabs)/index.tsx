@@ -1,5 +1,5 @@
 import { router } from 'expo-router';
-import { RefreshControl, ScrollView, Text, View } from 'react-native';
+import { Pressable, RefreshControl, ScrollView, Text, View } from 'react-native';
 
 import { Dashboard } from '../../src/api';
 import { cachedGet } from '../../src/offline';
@@ -35,7 +35,11 @@ export default function Home() {
   return (
     <ScrollView style={{ backgroundColor: colors.bg }} refreshControl={<RefreshControl refreshing={loading} onRefresh={reload} />}>
       <View style={s.inner}>
-        <Text style={{ fontSize: 20, fontWeight: '800', color: colors.text }}>{user?.business.name}</Text>
+        <Pressable onPress={() => router.push('/shops')} accessibilityRole="button" accessibilityLabel={t.switchShop}
+          style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+          <Text style={{ fontSize: 20, fontWeight: '800', color: colors.text, flexShrink: 1 }}>{user?.business.name}</Text>
+          {(user?.shops?.length ?? 1) > 1 && <Text style={{ color: colors.primary, fontWeight: '700' }}>▾ {t.switchShop}</Text>}
+        </Pressable>
         <SyncBanner />
         <Button title={`+ ${t.newSale}`} onPress={() => router.navigate('/sell')} />
         {d && (
