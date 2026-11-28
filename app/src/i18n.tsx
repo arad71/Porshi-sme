@@ -1,0 +1,157 @@
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { createContext, ReactNode, useCallback, useContext, useEffect, useState } from 'react';
+
+export type Lang = 'bn' | 'en';
+
+const en = {
+  appName: 'Hisab Khata',
+  tagline: 'Simple accounts for your shop',
+  login: 'Log in', register: 'Create account', logout: 'Log out',
+  phone: 'Mobile number', password: 'Password', yourName: 'Your name',
+  businessName: 'Shop / business name', businessType: 'Business type', address: 'Address',
+  noAccount: 'New here? Create an account', haveAccount: 'Already have an account? Log in',
+  dashboard: 'Home', sell: 'Sell', products: 'Products', customers: 'Customers', more: 'More',
+  todaySales: "Today's sales", todayCash: 'Cash in today', todayExpenses: "Today's expenses",
+  monthSales: 'This month sales', monthProfit: 'Gross profit (month)', monthExpenses: 'Month expenses',
+  receivables: 'Customers owe (baki)', payables: 'You owe suppliers', lowStock: 'Low stock items',
+  last7: 'Last 7 days', topProducts: 'Top products this month',
+  search: 'Search…', add: 'Add', save: 'Save', cancel: 'Cancel', edit: 'Edit', delete: 'Delete',
+  name: 'Name', sku: 'Code / SKU', unit: 'Unit', costPrice: 'Buying price', salePrice: 'Selling price',
+  stock: 'Stock', lowStockAlert: 'Alert when stock below', openingStock: 'Opening stock',
+  newProduct: 'New product', editProduct: 'Edit product',
+  cart: 'Cart', emptyCart: 'Tap a product to add it', total: 'Total', subtotal: 'Subtotal',
+  discount: 'Discount', paid: 'Paid now', due: 'Due (baki)', customer: 'Customer',
+  walkIn: 'Walk-in customer (cash)', chooseCustomer: 'Choose customer', completeSale: 'Complete sale',
+  saleDone: 'Sale saved', invoice: 'Invoice', share: 'Share', newSale: 'New sale',
+  collect: 'Collect payment', amount: 'Amount', method: 'Method', note: 'Note',
+  newCustomer: 'New customer', openingBalance: 'Opening due', balance: 'Due',
+  history: 'History', salesHistory: 'Sales history', noData: 'Nothing here yet',
+  suppliers: 'Suppliers', newSupplier: 'New supplier', paySupplier: 'Pay supplier',
+  purchases: 'Purchases', newPurchase: 'New purchase (stock in)', supplier: 'Supplier',
+  noSupplier: 'No supplier (cash)', savePurchase: 'Save purchase', unitCost: 'Unit cost',
+  expenses: 'Expenses', newExpense: 'New expense', category: 'Category',
+  language: 'Language', settings: 'Settings', qty: 'Qty',
+  networkError: 'Cannot reach server. Check internet.', error: 'Something went wrong',
+  required: 'Please fill required fields',
+  savedOffline: 'No internet. Sale saved on this phone and will sync automatically.',
+  pendingSync: 'sales waiting to sync', failedSync: 'sales could not sync', syncNow: 'Sync now',
+  offlineQueue: 'Offline sales', discard: 'Discard', retry: 'Retry', synced: 'Synced',
+  offlineMode: 'Offline: showing saved data', confirmDiscard: 'Discard this sale permanently?',
+  pendingInvoice: 'Pending (offline)',
+  smsReminder: 'Due reminder', smsPhone: 'SMS from my phone', smsAuto: 'Send auto SMS',
+  remindAll: 'SMS reminder to all with due', remindAllConfirm: 'Send a due reminder SMS to every customer with baki? This uses your SMS quota.',
+  smsSent: 'Sent', smsSkipped: 'Skipped', smsFailed: 'Failed', smsLeft: 'SMS left this month',
+  downloadApp: '📱 Download the mobile app', website: 'Website',
+  print: 'Print', pdf: 'Save / share PDF', totalDueNow: 'Total due now', thanks: 'Thank you, come again!',
+  cash: 'Cash', bkash: 'bKash', nagad: 'Nagad', bank: 'Bank',
+  expenseCats: { rent: 'Rent', salary: 'Salary', electricity: 'Electricity', transport: 'Transport', food: 'Food/Tea', other: 'Other' },
+  bizTypes: { retail: 'Retail shop', wholesale: 'Wholesale', hardware: 'Hardware/Electrical', agri: 'Agri supplies', clothing: 'Clothing', restaurant: 'Restaurant', pharmacy: 'Pharmacy', other: 'Other' },
+};
+
+type Dict = typeof en;
+
+const bn: Dict = {
+  appName: 'হিসাব খাতা',
+  tagline: 'আপনার দোকানের সহজ হিসাব',
+  login: 'লগইন', register: 'অ্যাকাউন্ট খুলুন', logout: 'লগআউট',
+  phone: 'মোবাইল নম্বর', password: 'পাসওয়ার্ড', yourName: 'আপনার নাম',
+  businessName: 'দোকান / ব্যবসার নাম', businessType: 'ব্যবসার ধরন', address: 'ঠিকানা',
+  noAccount: 'নতুন? অ্যাকাউন্ট খুলুন', haveAccount: 'অ্যাকাউন্ট আছে? লগইন করুন',
+  dashboard: 'হোম', sell: 'বিক্রি', products: 'পণ্য', customers: 'কাস্টমার', more: 'আরও',
+  todaySales: 'আজকের বিক্রি', todayCash: 'আজ নগদ আদায়', todayExpenses: 'আজকের খরচ',
+  monthSales: 'এই মাসের বিক্রি', monthProfit: 'মাসের মোট লাভ', monthExpenses: 'মাসের খরচ',
+  receivables: 'কাস্টমারের বাকি', payables: 'সাপ্লায়ারকে দেনা', lowStock: 'স্টক কম',
+  last7: 'গত ৭ দিন', topProducts: 'এই মাসের সেরা পণ্য',
+  search: 'খুঁজুন…', add: 'যোগ করুন', save: 'সেভ করুন', cancel: 'বাতিল', edit: 'এডিট', delete: 'মুছুন',
+  name: 'নাম', sku: 'কোড', unit: 'একক', costPrice: 'ক্রয় মূল্য', salePrice: 'বিক্রয় মূল্য',
+  stock: 'স্টক', lowStockAlert: 'স্টক এর নিচে গেলে সতর্ক করুন', openingStock: 'শুরুর স্টক',
+  newProduct: 'নতুন পণ্য', editProduct: 'পণ্য এডিট',
+  cart: 'কার্ট', emptyCart: 'পণ্যে ট্যাপ করে যোগ করুন', total: 'মোট', subtotal: 'উপমোট',
+  discount: 'ছাড়', paid: 'এখন জমা', due: 'বাকি', customer: 'কাস্টমার',
+  walkIn: 'সাধারণ কাস্টমার (নগদ)', chooseCustomer: 'কাস্টমার বাছাই', completeSale: 'বিক্রি সম্পন্ন',
+  saleDone: 'বিক্রি সেভ হয়েছে', invoice: 'মেমো', share: 'শেয়ার', newSale: 'নতুন বিক্রি',
+  collect: 'বাকি আদায়', amount: 'টাকা', method: 'মাধ্যম', note: 'নোট',
+  newCustomer: 'নতুন কাস্টমার', openingBalance: 'আগের বাকি', balance: 'বাকি',
+  history: 'ইতিহাস', salesHistory: 'বিক্রির ইতিহাস', noData: 'এখনো কিছু নেই',
+  suppliers: 'সাপ্লায়ার', newSupplier: 'নতুন সাপ্লায়ার', paySupplier: 'সাপ্লায়ারকে পরিশোধ',
+  purchases: 'ক্রয়', newPurchase: 'নতুন ক্রয় (মাল তোলা)', supplier: 'সাপ্লায়ার',
+  noSupplier: 'সাপ্লায়ার ছাড়া (নগদ)', savePurchase: 'ক্রয় সেভ করুন', unitCost: 'প্রতি একক দাম',
+  expenses: 'খরচ', newExpense: 'নতুন খরচ', category: 'খাত',
+  language: 'ভাষা', settings: 'সেটিংস', qty: 'পরিমাণ',
+  networkError: 'সার্ভারে যোগাযোগ হচ্ছে না। ইন্টারনেট দেখুন।', error: 'কিছু একটা সমস্যা হয়েছে',
+  required: 'প্রয়োজনীয় ঘর পূরণ করুন',
+  savedOffline: 'ইন্টারনেট নেই। বিক্রি ফোনে সেভ হয়েছে, নেট এলে নিজে থেকে সিঙ্ক হবে।',
+  pendingSync: 'টি বিক্রি সিঙ্কের অপেক্ষায়', failedSync: 'টি বিক্রি সিঙ্ক হয়নি', syncNow: 'এখন সিঙ্ক করুন',
+  offlineQueue: 'অফলাইন বিক্রি', discard: 'বাদ দিন', retry: 'আবার চেষ্টা', synced: 'সিঙ্ক হয়েছে',
+  offlineMode: 'অফলাইন: সেভ করা তথ্য দেখাচ্ছে', confirmDiscard: 'এই বিক্রিটি একেবারে বাদ দেবেন?',
+  pendingInvoice: 'অপেক্ষমাণ (অফলাইন)',
+  smsReminder: 'বাকির রিমাইন্ডার', smsPhone: 'নিজের ফোন থেকে SMS', smsAuto: 'অটো SMS পাঠান',
+  remindAll: 'সব বাকিদারকে SMS', remindAllConfirm: 'যাদের বাকি আছে সবাইকে রিমাইন্ডার SMS পাঠাবেন? এতে আপনার SMS কোটা খরচ হবে।',
+  smsSent: 'পাঠানো হয়েছে', smsSkipped: 'বাদ পড়েছে', smsFailed: 'ব্যর্থ', smsLeft: 'এই মাসে বাকি SMS',
+  downloadApp: '📱 মোবাইল অ্যাপ ডাউনলোড করুন', website: 'ওয়েবসাইট',
+  print: 'প্রিন্ট', pdf: 'PDF সেভ / শেয়ার', totalDueNow: 'বর্তমান মোট বাকি', thanks: 'ধন্যবাদ, আবার আসবেন!',
+  cash: 'নগদ', bkash: 'বিকাশ', nagad: 'নগদ (Nagad)', bank: 'ব্যাংক',
+  expenseCats: { rent: 'ভাড়া', salary: 'বেতন', electricity: 'বিদ্যুৎ', transport: 'যাতায়াত', food: 'চা-নাস্তা', other: 'অন্যান্য' },
+  bizTypes: { retail: 'খুচরা দোকান', wholesale: 'পাইকারি', hardware: 'হার্ডওয়্যার/ইলেকট্রিক', agri: 'কৃষি উপকরণ', clothing: 'কাপড়', restaurant: 'রেস্টুরেন্ট', pharmacy: 'ফার্মেসি', other: 'অন্যান্য' },
+};
+
+const dicts: Record<Lang, Dict> = { bn, en };
+const BN_DIGITS = '০১২৩৪৫৬৭৮৯';
+
+export function toBnDigits(s: string) {
+  return s.replace(/\d/g, (d) => BN_DIGITS[Number(d)]);
+}
+
+/** South-Asian grouping: 1,23,456.50 */
+export function groupIndian(n: number, decimals: number) {
+  const neg = n < 0;
+  const [int, frac] = Math.abs(n).toFixed(decimals).split('.');
+  const last3 = int.slice(-3);
+  const rest = int.slice(0, -3).replace(/\B(?=(\d{2})+(?!\d))/g, ',');
+  const out = (rest ? `${rest},` : '') + last3 + (frac && Number(frac) !== 0 ? `.${frac}` : '');
+  return (neg ? '-' : '') + out;
+}
+
+interface I18n {
+  lang: Lang;
+  t: Dict;
+  setLang: (l: Lang) => void;
+  money: (v: string | number | null | undefined) => string;
+  num: (v: string | number | null | undefined) => string;
+}
+
+const Ctx = createContext<I18n | null>(null);
+const LANG_KEY = 'sme.lang';
+
+export function I18nProvider({ children }: { children: ReactNode }) {
+  const [lang, setLangState] = useState<Lang>('bn');
+  useEffect(() => {
+    AsyncStorage.getItem(LANG_KEY).then((l) => l && setLangState(l as Lang));
+  }, []);
+  const setLang = useCallback((l: Lang) => {
+    setLangState(l);
+    AsyncStorage.setItem(LANG_KEY, l);
+  }, []);
+  const num = useCallback(
+    (v: string | number | null | undefined) => {
+      const s = groupIndian(Number(v ?? 0), 2);
+      return lang === 'bn' ? toBnDigits(s) : s;
+    },
+    [lang],
+  );
+  const money = useCallback((v: string | number | null | undefined) => `৳${num(v)}`, [num]);
+  return <Ctx.Provider value={{ lang, t: dicts[lang], setLang, money, num }}>{children}</Ctx.Provider>;
+}
+
+export function useI18n() {
+  const c = useContext(Ctx);
+  if (!c) throw new Error('I18nProvider missing');
+  return c;
+}
+
+/** Accept Bangla digits typed on a Bangla keyboard. */
+export function parseNum(s: string): number {
+  const ascii = s.replace(/[০-৯]/g, (d) => String(BN_DIGITS.indexOf(d))).replace(/,/g, '');
+  const n = parseFloat(ascii);
+  return Number.isFinite(n) ? n : 0;
+}

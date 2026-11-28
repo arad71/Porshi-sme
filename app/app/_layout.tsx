@@ -1,0 +1,57 @@
+import { Stack } from 'expo-router';
+import { StatusBar } from 'expo-status-bar';
+import { ActivityIndicator, View } from 'react-native';
+import { SafeAreaProvider } from 'react-native-safe-area-context';
+
+import { AuthProvider, useAuth } from '../src/auth';
+import { I18nProvider, useI18n } from '../src/i18n';
+import { SyncProvider } from '../src/offline';
+import { colors } from '../src/ui';
+
+function RootStack() {
+  const { user, ready } = useAuth();
+  const { t } = useI18n();
+  if (!ready) {
+    return (
+      <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}>
+        <ActivityIndicator size="large" color={colors.primary} />
+      </View>
+    );
+  }
+  return (
+    <Stack screenOptions={{ headerStyle: { backgroundColor: colors.primary }, headerTintColor: '#fff' }}>
+      <Stack.Protected guard={!!user}>
+        <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
+        <Stack.Screen name="product-form" options={{ title: t.newProduct, presentation: 'modal' }} />
+        <Stack.Screen name="party-form" options={{ title: t.add, presentation: 'modal' }} />
+        <Stack.Screen name="customer/[id]" options={{ title: t.customer }} />
+        <Stack.Screen name="supplier/[id]" options={{ title: t.supplier }} />
+        <Stack.Screen name="sale/[id]" options={{ title: t.invoice }} />
+        <Stack.Screen name="sales" options={{ title: t.salesHistory }} />
+        <Stack.Screen name="suppliers" options={{ title: t.suppliers }} />
+        <Stack.Screen name="purchase" options={{ title: t.newPurchase }} />
+        <Stack.Screen name="expenses" options={{ title: t.expenses }} />
+        <Stack.Screen name="sync" options={{ title: t.offlineQueue }} />
+      </Stack.Protected>
+      <Stack.Protected guard={!user}>
+        <Stack.Screen name="login" options={{ headerShown: false }} />
+        <Stack.Screen name="register" options={{ title: t.register }} />
+      </Stack.Protected>
+    </Stack>
+  );
+}
+
+export default function RootLayout() {
+  return (
+    <SafeAreaProvider>
+      <I18nProvider>
+        <AuthProvider>
+          <SyncProvider>
+            <StatusBar style="light" />
+            <RootStack />
+          </SyncProvider>
+        </AuthProvider>
+      </I18nProvider>
+    </SafeAreaProvider>
+  );
+}

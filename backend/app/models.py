@@ -1,0 +1,160 @@
+"""Database models. Every business-owned row carries business_id (multi-tenant)."""
+from datetime import date, datetime
+from decimal import Decimal
+
+from sqlalchemy import Boolean, Date, DateTime, ForeignKey, Integer, Numeric, String, UniqueConstraint, func
+from sqlalchemy.orm import Mapped, mapped_column, relationship
+
+from .database import Base
+
+Money = Numeric(14, 2)
+Qty = Numeric(14, 3)
+
+
+class Business(Base):
+    __tablename__ = "businesses"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(200))
+    business_type: Mapped[str] = mapped_column(String(50), default="retail")
+    address: Mapped[str | None] = mapped_column(String(300))
+    plan: Mapped[str] = mapped_column(String(20), default="basic")  # basic | business | pro
+    invoice_counter: Mapped[int] = mapped_column(Integer, default=0)
+    created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
+
+
+class User(Base):
+    __tablename__ = "users"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    business_id: Mapped[int] = mapped_column(ForeignKey("businesses.id"), index=True)
+    name: Mapped[str] = mapped_column(String(120))
+    phone: Mapped[str] = mapped_column(String(20), unique=True, index=True)
+    password_hash: Mapped[str] = mapped_column(String(200))
+    role: Mapped[str] = mapped_column(String(20), default="owner")  # owner | staff
+    business: Mapped[Business] = relationship()
+
+
+class Product(Base):
+    __tablename__ = "products"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    business_id: Mapped[int] = mapped_column(ForeignKey("businesses.id"), index=True)
+    name: Mapped[str] = mapped_column(String(200))
+    sku: Mapped[str | None] = mapped_column(String(60))
+    unit: Mapped[str] = mapped_column(String(20), default="pcs")
+    cost_price: Mapped[Decimal] = mapped_column(Money, default=0)
+    sale_price: Mapped[Decimal] = mapped_column(Money, default=0)
+    stock_qty: Mapped[Decimal] = mapped_column(Qty, default=0)
+    low_stock_threshold: Mapped[Decimal] = mapped_column(Qty, default=0)
+    active: Mapped[bool] = mapped_column(Boolean, default=True)
+
+
+class Customer(Base):
+    __tablename__ = "customers"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    business_id: Mapped[int] = mapped_column(ForeignKey("businesses.id"), index=True)
+    name: Mapped[str] = mapped_column(String(200))
+    phone: Mapped[str | None] = mapped_column(String(20))
+    address: Mapped[str | None] = mapped_column(String(300))
+    balance: Mapped[Decimal] = mapped_column(Money, default=0)  # amount customer owes (baki)
+
+
+class Supplier(Base):
+    __tablename__ = "suppliers"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    business_id: Mapped[int] = mapped_column(ForeignKey("businesses.id"), index=True)
+    name: Mapped[str] = mapped_column(String(200))
+    phone: Mapped[str | None] = mapped_column(String(20))
+    address: Mapped[str | None] = mapped_column(String(300))
+    balance: Mapped[Decimal] = mapped_column(Money, default=0)  # amount we owe supplier
+
+
+class Sale(Base):
+    __tablename__ = "sales"
+    # client_ref makes offline sync idempotent: re-sending the same queued sale returns the original
+    __table_args__ = (UniqueConstraint("business_id", "client_ref", name="uq_sale_client_ref"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    client_ref: Mapped[str | None] = mapped_column(String(40))
+    business_id: Mapped[int] = mapped_column(ForeignKey("businesses.id"), index=True)
+    invoice_no: Mapped[str] = mapped_column(String(30))
+    customer_id: Mapped[int | None] = mapped_column(ForeignKey("customers.id"))
+    sale_date: Mapped[date] = mapped_column(Date, index=True)
+    subtotal: Mapped[Decimal] = mapped_column(Money)
+    discount: Mapped[Decimal] = mapped_column(Money, default=0)
+    total: Mapped[Decimal] = mapped_column(Money)
+    paid: Mapped[Decimal] = mapped_column(Money)
+    due: Mapped[Decimal] = mapped_column(Money)
+    cost_total: Mapped[Decimal] = mapped_column(Money, default=0)
+    created_by: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
+    items: Mapped[list["SaleItem"]] = relationship(cascade="all, delete-orphan")
+    customer: Mapped[Customer | None] = relationship()
+
+
+class SaleItem(Base):
+    __tablename__ = "sale_items"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    sale_id: Mapped[int] = mapped_column(ForeignKey("sales.id"), index=True)
+    product_id: Mapped[int] = mapped_column(ForeignKey("products.id"))
+    product_name: Mapped[str] = mapped_column(String(200))
+    qty: Mapped[Decimal] = mapped_column(Qty)
+    unit_price: Mapped[Decimal] = mapped_column(Money)
+    line_total: Mapped[Decimal] = mapped_column(Money)
+
+
+class Purchase(Base):
+    __tablename__ = "purchases"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    business_id: Mapped[int] = mapped_column(ForeignKey("businesses.id"), index=True)
+    supplier_id: Mapped[int | None] = mapped_column(ForeignKey("suppliers.id"))
+    purchase_date: Mapped[date] = mapped_column(Date, index=True)
+    total: Mapped[Decimal] = mapped_column(Money)
+    paid: Mapped[Decimal] = mapped_column(Money)
+    due: Mapped[Decimal] = mapped_column(Money)
+    created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
+    items: Mapped[list["PurchaseItem"]] = relationship(cascade="all, delete-orphan")
+    supplier: Mapped[Supplier | None] = relationship()
+
+
+class PurchaseItem(Base):
+    __tablename__ = "purchase_items"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    purchase_id: Mapped[int] = mapped_column(ForeignKey("purchases.id"), index=True)
+    product_id: Mapped[int] = mapped_column(ForeignKey("products.id"))
+    product_name: Mapped[str] = mapped_column(String(200))
+    qty: Mapped[Decimal] = mapped_column(Qty)
+    unit_cost: Mapped[Decimal] = mapped_column(Money)
+    line_total: Mapped[Decimal] = mapped_column(Money)
+
+
+class Expense(Base):
+    __tablename__ = "expenses"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    business_id: Mapped[int] = mapped_column(ForeignKey("businesses.id"), index=True)
+    category: Mapped[str] = mapped_column(String(60))
+    amount: Mapped[Decimal] = mapped_column(Money)
+    note: Mapped[str | None] = mapped_column(String(300))
+    expense_date: Mapped[date] = mapped_column(Date, index=True)
+
+
+class Payment(Base):
+    """Money received from a customer (baki collection) or paid to a supplier."""
+    __tablename__ = "payments"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    business_id: Mapped[int] = mapped_column(ForeignKey("businesses.id"), index=True)
+    party_type: Mapped[str] = mapped_column(String(10))  # customer | supplier
+    party_id: Mapped[int] = mapped_column(Integer, index=True)
+    amount: Mapped[Decimal] = mapped_column(Money)
+    method: Mapped[str] = mapped_column(String(20), default="cash")  # cash | bkash | nagad | bank
+    note: Mapped[str | None] = mapped_column(String(300))
+    payment_date: Mapped[date] = mapped_column(Date, index=True)
+
+
+class SmsLog(Base):
+    __tablename__ = "sms_logs"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    business_id: Mapped[int] = mapped_column(ForeignKey("businesses.id"), index=True)
+    customer_id: Mapped[int | None] = mapped_column(ForeignKey("customers.id"), index=True)
+    phone: Mapped[str] = mapped_column(String(20))
+    message: Mapped[str] = mapped_column(String(500))
+    status: Mapped[str] = mapped_column(String(20))  # sent | failed
+    provider_response: Mapped[str | None] = mapped_column(String(500))
+    created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), index=True)

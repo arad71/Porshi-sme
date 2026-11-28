@@ -1,0 +1,116 @@
+import os
+import tempfile
+
+_db = tempfile.NamedTemporaryFile(suffix=".db", delete=False)
+os.environ["DATABASE_URL"] = f"sqlite:///{_db.name}"
+
+from fastapi.testclient import TestClient  # noqa: E402
+
+from app.main import app  # noqa: E402
+
+
+def make_client(phone="01711000001"):
+    c = TestClient(app)
+    c.__enter__()
+    r = c.post("/api/auth/register", json={
+        "business_name": "রহিম হার্ডওয়্যার", "name": "Rahim", "phone": phone, "password": "secret123"})
+    assert r.status_code == 200, r.text
+    c.headers["Authorization"] = f"Bearer {r.json()['access_token']}"
+    return c
+
+
+def test_full_flow():
+    c = make_client()
+    # login with +880 format works
+    assert c.post("/api/auth/login", json={"phone": "+8801711000001", "password": "secret123"}).status_code == 200
+
+    p = c.post("/api/products", json={"name": "রড ১০মিমি", "unit": "kg", "cost_price": 90,
+                                      "sale_price": 100, "stock_qty": 50, "low_stock_threshold": 10}).json()
+    cust = c.post("/api/customers", json={"name": "Karim", "phone": "01800000000"}).json()
+
+    # credit sale: 45 kg, discount 50, pays 3000 -> due 1450
+    r = c.post("/api/sales", json={"customer_id": cust["id"], "discount": 50, "paid": 3000,
+                                   "items": [{"product_id": p["id"], "qty": 45}]})
+    assert r.status_code == 200, r.text
+    s = r.json()
+    assert s["invoice_no"] == "INV-000001"
+    assert float(s["total"]) == 4450 and float(s["due"]) == 1450
+
+    assert float(c.get(f"/api/customers/{cust['id']}").json()["balance"]) == 1450
+    assert float(c.get("/api/products").json()[0]["stock_qty"]) == 5
+
+    # baki collection
+    c.post(f"/api/customers/{cust['id']}/payments", json={"amount": 450, "method": "bkash"})
+    assert float(c.get(f"/api/customers/{cust['id']}").json()["balance"]) == 1000
+
+    # purchase restocks
+    sup = c.post("/api/suppliers", json={"name": "Dhaka Steel"}).json()
+    r = c.post("/api/purchases", json={"supplier_id": sup["id"], "paid": 0,
+                                       "items": [{"product_id": p["id"], "qty": 100, "price": 92}]})
+    assert r.status_code == 200, r.text
+    assert float(c.get(f"/api/suppliers/{sup['id']}").json()["balance"]) == 9200
+
+    c.post("/api/expenses", json={"category": "electricity", "amount": 800})
+
+    d = c.get("/api/dashboard").json()
+    assert float(d["today_sales"]) == 4450
+    assert float(d["today_collected"]) == 3450
+    assert float(d["receivables"]) == 1000
+    assert float(d["payables"]) == 9200
+    assert float(d["today_expenses"]) == 800
+    assert float(d["month_gross_profit"]) == 4450 - 45 * 90
+    assert d["low_stock_count"] == 0
+    assert len(d["last_7_days"]) == 7
+
+
+def test_rules_and_isolation():
+    a = make_client("01711000002")
+    b = make_client("01711000003")
+    p = a.post("/api/products", json={"name": "Bulb", "sale_price": 120}).json()
+    # cash sale without customer must be fully paid
+    r = a.post("/api/sales", json={"paid": 50, "items": [{"product_id": p["id"], "qty": 1}]})
+    assert r.status_code == 400
+    # other business cannot see or sell this product
+    assert b.get("/api/products").json() == []
+    assert b.post("/api/sales", json={"items": [{"product_id": p["id"], "qty": 1}]}).status_code == 400
+    assert a.get("/api/products").status_code == 200
+    assert TestClient(app).get("/api/products").status_code == 401
+
+
+def test_offline_sync_is_idempotent():
+    c = make_client("01711000004")
+    p = c.post("/api/products", json={"name": "Fan", "sale_price": 2500, "stock_qty": 10}).json()
+    body = {"client_ref": "dev1-abc-001", "sale_date": "2026-11-20",
+            "items": [{"product_id": p["id"], "qty": 2}]}
+    first = c.post("/api/sales", json=body).json()
+    again = c.post("/api/sales", json=body).json()  # retry after a dropped connection
+    assert first["id"] == again["id"]
+    assert first["sale_date"] == "2026-11-20"
+    assert len(c.get("/api/sales").json()) == 1
+    assert float(c.get("/api/products").json()[0]["stock_qty"]) == 8
+
+
+def test_sale_includes_customer_for_memo():
+    c = make_client("01711000005")
+    p = c.post("/api/products", json={"name": "Shirt", "sale_price": 500}).json()
+    cu = c.post("/api/customers", json={"name": "Salma", "phone": "01911111111", "opening_balance": 200}).json()
+    s = c.post("/api/sales", json={"customer_id": cu["id"], "paid": 300,
+                                   "items": [{"product_id": p["id"], "qty": 1}]}).json()
+    got = c.get(f"/api/sales/{s['id']}").json()
+    assert got["customer"]["name"] == "Salma" and float(got["customer"]["balance"]) == 400
+
+
+def test_sms_reminders():
+    c = make_client("01711000006")
+    a = c.post("/api/customers", json={"name": "A", "phone": "01711222333", "opening_balance": 1500}).json()
+    c.post("/api/customers", json={"name": "B", "phone": "123", "opening_balance": 100})    # bad number
+    c.post("/api/customers", json={"name": "C", "phone": "01811222333", "opening_balance": 0})  # no due
+    r = c.post("/api/customers/remind-all").json()
+    assert r["sent"] == 1 and r["skipped"] == 1  # C excluded (no balance), B skipped (bad number)
+    logs = c.get("/api/sms/logs").json()
+    assert "৳১,৫০০" in logs[0]["message"]
+    # throttled within 24h
+    r2 = c.post(f"/api/customers/{a['id']}/remind").json()
+    assert r2["sent"] == 0 and "24h" in r2["detail"][0]
+    q = c.get("/api/sms/quota").json()
+    assert q["used"] == 1 and q["remaining"] == q["monthly"] - 1
