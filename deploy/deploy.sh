@@ -13,7 +13,7 @@
 #      if another web server already uses them, keeps the site on 127.0.0.1:<WEB_PORT> and prints
 #      the config to add to that web server
 #   5. builds and starts everything, waits for the health check
-#   6. encrypted daily database backup (02:30; 14 days here, 30 days off-site if configured)
+#   6. daily database backup (02:30; 14 days here, 30 days off-site if configured)
 #      and a monthly test that the newest backup really restores
 #
 # Server hardening (firewall, fail2ban, SSH) is separate and run by hand: deploy/harden.sh
@@ -73,19 +73,6 @@ done
 grep -q "^BACKUP_S3_PREFIX=" .env || echo "BACKUP_S3_PREFIX=porshi-sme" >> .env
 chmod 600 .env
 
-# Backup encryption key (age). The private key stays root-only on this server for restores and the
-# monthly restore test; you must ALSO keep a copy elsewhere, or backups are useless if the server dies.
-KEYFILE=/root/porshi-sme-backup-key.txt
-if ! command -v age >/dev/null 2>&1; then
-  say "Installing age (backup encryption)"
-  apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq age >/dev/null
-fi
-NEW_KEY=0
-if [ ! -f "$KEYFILE" ]; then
-  (umask 077; age-keygen -o "$KEYFILE" 2>/dev/null)
-  NEW_KEY=1
-fi
-set_env BACKUP_AGE_RECIPIENT "$(age-keygen -y "$KEYFILE")"
 
 # ---------------------------------------------------------------- 3. DNS check
 say "Checking DNS for $DOMAIN"
@@ -172,18 +159,10 @@ chmod +x deploy/*.sh
   echo "30 2 * * * root $REPO_DIR/deploy/backup.sh >> /var/log/porshi-sme-backup.log 2>&1"
   echo "30 3 1 * * root $REPO_DIR/deploy/restore-test.sh >> /var/log/porshi-sme-backup.log 2>&1"
 } > /etc/cron.d/porshi-sme-backup
-say "Encrypted daily backup (02:30) and monthly restore test installed"
+say "Daily backup (02:30, /var/backups/porshi-sme) and monthly restore test installed"
 if [ -z "$(envget BACKUP_S3_BUCKET)" ]; then
   warn "Off-site backups not configured yet: fill BACKUP_S3_* in .env (README: Backups), then run deploy/backup.sh"
 fi
-if [ "$NEW_KEY" -eq 1 ]; then
-  warn "IMPORTANT: save this backup key now (password manager or a printed copy)."
-  warn "Without it, encrypted backups cannot be restored if this server is lost:"
-  echo
-  cat "$KEYFILE"
-  echo
-fi
-
 # ---------------------------------------------------------------- done
 if [ "$MODE" = proxy ]; then
   cat <<EOF

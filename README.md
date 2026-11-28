@@ -142,33 +142,33 @@ How shops' data is kept apart, safe and private (one shared PostgreSQL database 
 | **Logins** | 5 wrong passwords per number (30 per IP) → locked 15 minutes. Forgot password → 6-digit SMS code (10 min, 5 tries, single use, same reply for unknown numbers). Changing/resetting a password signs out every other device; "Log out on all devices" in More. |
 | **Activity log** | Sales, purchases, price/stock changes, deletions, payments, staff changes, website/order changes, exports — who, when, from which IP. Owners: More → Activity log. |
 | **Shop's own data** | Owners can download everything (zip of Excel-readable CSVs) and permanently delete the shop (More). Privacy policy: `/privacy.html`. |
-| **Backups** | Encrypted daily, 14 days on the server, 30 days off-site; monthly automatic restore test. See below. |
+| **Backups** | Daily, 14 days on the server, 30 days off-site; monthly automatic restore test. See below. |
 | **Server** | Database not reachable from the internet; container logs capped; `deploy/harden.sh` for firewall, fail2ban, automatic security updates, SSH keys only. |
 
 ### Backups
-Daily at 02:30: `pg_dump` → gzip → encrypted with [age](https://age-encryption.org) → `/var/backups/porshi-sme`
-(14 days) → copied off-site (30 days) if configured. On the 1st of each month `restore-test.sh` restores the
-newest backup into a throw-away database and compares row counts; result in
-`/var/backups/porshi-sme/LAST_RESTORE_TEST`, log in `/var/log/porshi-sme-backup.log`.
-
-**The key.** `deploy.sh` creates `/root/porshi-sme-backup-key.txt` and prints it once. **Save a copy outside the
-server** (password manager or printed in a safe place). If the server is lost, backups can only be opened with it.
+Daily at 02:30: `pg_dump` → gzip → `/var/backups/porshi-sme/sme-YYYYmmdd-HHMM.sql.gz` (root-only, 14 days) →
+copied off-site (30 days) if configured. On the 1st of each month `restore-test.sh` restores the newest backup
+into a throw-away database and compares row counts; result in `/var/backups/porshi-sme/LAST_RESTORE_TEST`,
+log in `/var/log/porshi-sme-backup.log`. No keys or passwords are needed to restore.
 
 **Off-site storage** (strongly recommended — a backup on the same disk dies with the disk). Any S3-compatible
-storage works; e.g. Contabo Object Storage or Backblaze B2. Create a bucket and an access key, then in `.env`:
+storage works; e.g. Contabo Object Storage or Backblaze B2. Create a **private** bucket and an access key, then in `.env`:
 ```
-BACKUP_S3_PROVIDER=Other            # Contabo/Wasabi/MinIO: Other · Backblaze: Other · AWS: AWS
+BACKUP_S3_PROVIDER=Other            # Contabo/Wasabi/MinIO/Backblaze: Other · AWS: AWS
 BACKUP_S3_ENDPOINT=https://eu2.contabostorage.com   # your provider's S3 endpoint
 BACKUP_S3_BUCKET=porshi-backups
 BACKUP_S3_ACCESS_KEY=...
 BACKUP_S3_SECRET_KEY=...
 ```
-Then `sudo ./deploy/backup.sh` to test. Only encrypted files are ever uploaded.
+Then `sudo ./deploy/backup.sh` to test. Backups contain every shop's data: keep the bucket private and its
+access key secret.
 
 **Restore** (replaces all current data; takes a safety backup first): `sudo ./deploy/restore.sh` (newest) or
-`sudo ./deploy/restore.sh /path/to/sme-YYYYmmdd-HHMM.sql.gz.age`. From off-site: download the file to the server
-first. On a new server: install, put the key at `/root/porshi-sme-backup-key.txt` (or `KEY=/path`), run
-`deploy.sh`, then `restore.sh FILE`.
+`sudo ./deploy/restore.sh /path/to/sme-YYYYmmdd-HHMM.sql.gz`. From off-site: download the file to the server
+first. On a new server: install, run `deploy.sh`, then `restore.sh FILE`.
+
+**Optional encryption:** set `BACKUP_ENCRYPT=yes` and `BACKUP_AGE_RECIPIENT=<age public key>` in `.env`
+(create a key with `age-keygen`). Restoring then needs the private key (`KEY=/path/key.txt ./deploy/restore.sh`).
 
 ### Server hardening (run once, by hand)
 ```bash

@@ -3,7 +3,7 @@
 #
 #   sudo ./deploy/restore.sh                         # newest backup in /var/backups/porshi-sme
 #   sudo ./deploy/restore.sh /path/sme-XXXX.sql.gz.age
-#   sudo KEY=/path/key.txt ./deploy/restore.sh FILE  # private key elsewhere (default /root/porshi-sme-backup-key.txt)
+#   (only for backups made with BACKUP_ENCRYPT=yes: KEY=/path/key.txt, default /root/porshi-sme-backup-key.txt)
 #
 # To restore from off-site storage, first download the file (e.g. from the Contabo/B2 web console) to the server.
 set -euo pipefail
