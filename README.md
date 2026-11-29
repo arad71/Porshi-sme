@@ -123,7 +123,7 @@ those alone, keeps this site on a local port (first free from 8080, or `WEB_PORT
 switched on. A shop using its own domain adds A records for `@` and `www` pointing at the server IP (the app
 shows it). Let's Encrypt allows about 50 new certificates per week for `porshi.tech` subdomains — fine while
 growing; beyond that switch to one wildcard certificate (needs a Caddy build with your DNS provider's plugin).
-Shop websites need Caddy to own ports 80/443; with your own nginx they only work under `/s/<shop>/`.
+If your server's own **nginx** owns ports 80/443, `deploy.sh` sets up `deploy/nginx-shop-certs.sh` instead (every 10 minutes): a managed nginx site `porshi-shops` for `*.<domain>` and shops' own domains, and one Let's Encrypt certificate covering every live shop address, extended when a shop switches its website on. Your other nginx sites aren't touched; changes are checked with `nginx -t` and rolled back if rejected. Log: `/var/log/porshi-sme-shops.log`.
 
 **Updating** after new code is pushed to GitHub: `cd /opt/porshi-sme && ./deploy/update.sh`
 (backs up first, then pulls, migrates the database and restarts).

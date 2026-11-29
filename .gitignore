@@ -8,3 +8,4 @@ __pycache__/
 .pytest_cache/
 website/downloads/*.apk
 .caddyfile.sha
+.shop-certs.list

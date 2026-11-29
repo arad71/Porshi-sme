@@ -176,19 +176,29 @@ if [ -z "$(envget BACKUP_S3_BUCKET)" ]; then
   warn "Off-site backups not configured yet: fill BACKUP_S3_* in .env (README: Backups), then run deploy/backup.sh"
 fi
 # ---------------------------------------------------------------- done
+# Behind the server's own nginx: keep shop addresses (<shop>.$DOMAIN, shops' own domains) working with HTTPS
+if [ "$MODE" = proxy ] && systemctl is-active --quiet nginx 2>/dev/null; then
+  if ! command -v certbot >/dev/null 2>&1; then
+    say "Installing certbot (certificates for shop addresses)"
+    apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq certbot >/dev/null
+  fi
+  say "Shop addresses on your nginx: site + certificate"
+  ./deploy/nginx-shop-certs.sh || warn "Shop address setup didn't finish; it retries every 10 minutes (log: /var/log/porshi-sme-shops.log)"
+  echo "*/10 * * * * root $REPO_DIR/deploy/nginx-shop-certs.sh >> /var/log/porshi-sme-shops.log 2>&1" > /etc/cron.d/porshi-sme-shops
+  echo "    new shop websites get HTTPS automatically within 10 minutes"
+fi
+
 if [ "$MODE" = proxy ]; then
   cat <<EOF
 
 Your server already has a web server on port 80/443. Add this site to it, then reload it.
-NOTE: shop websites (<shop>.$DOMAIN and shops' own domains) need a certificate per hostname.
-Caddy does this automatically, so letting this script's Caddy own ports 80/443 is strongly
-recommended. With your own nginx you'd need a wildcard certificate (certbot DNS plugin) and to
-add every custom shop domain by hand.
+(Shop addresses like <shop>.$DOMAIN are handled automatically when your web server is nginx;
+see deploy/nginx-shop-certs.sh. For Caddy on the host, use the Caddy lines below.)
 
   --- nginx (e.g. /etc/nginx/sites-available/$DOMAIN) ---
   server {
       listen 80;
-      server_name $DOMAIN *.$DOMAIN;
+      server_name $DOMAIN;   # shop subdomains: deploy/nginx-shop-certs.sh
       client_max_body_size 5m;
       location / {
           proxy_pass http://127.0.0.1:$PORT;
