@@ -13,6 +13,7 @@ One domain serves everything:
 | `/api/` | Backend API (used by web app and phone apps) |
 | `/admin/` | Platform admin console (you): create shops, owners, plans, suspend |
 | `<shop>.dokan.porshi.tech` | Each shop's own website (also `dokan.porshi.tech/s/<shop>/`, and optionally the shop's own domain) |
+| `<shop>.dokan.porshi.tech/app/` | The same app on the shop's own address, with the shop's name on the login page — owners and staff never need the platform site. Linked from the shop website's footer ("দোকানের লগইন"). Works on shops' own domains too. |
 
 ```
 kushtia-sme/

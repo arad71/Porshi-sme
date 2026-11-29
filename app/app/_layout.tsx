@@ -6,6 +6,9 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { AuthProvider, useAuth } from '../src/auth';
 import { I18nProvider, useI18n } from '../src/i18n';
 import { SyncProvider } from '../src/offline';
+import { loadPublicConfig } from '../src/public-config';
+
+loadPublicConfig(); // main domain / shop branding, needed by links before and after login
 import { colors } from '../src/ui';
 
 function RootStack() {

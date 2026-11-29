@@ -20,7 +20,7 @@ function LangToggle() {
 export default function Login() {
   const { t } = useI18n();
   const { login } = useAuth();
-  const { self_signup } = usePublicConfig();
+  const { self_signup, shop } = usePublicConfig();
   const err = useErrorMessage();
   const [phone, setPhone] = useState('');
   const [password, setPassword] = useState('');
@@ -30,7 +30,7 @@ export default function Login() {
     if (!phone || !password) return notify(t.required);
     setBusy(true);
     try {
-      await login(phone, password);
+      await login(phone, password, shop?.id);
     } catch (e) {
       notify(err(e));
     } finally {
@@ -42,8 +42,18 @@ export default function Login() {
     <Screen>
       <View style={{ maxWidth: 420, width: '100%', alignSelf: 'center', marginTop: 48 }}>
         <LangToggle />
-        <Text style={{ fontSize: 34, fontWeight: '800', color: colors.primary, textAlign: 'center' }}>{t.appName}</Text>
-        <Text style={{ textAlign: 'center', color: colors.muted, marginBottom: 24 }}>{t.tagline}</Text>
+        {shop ? (
+          <>
+            <Text style={{ fontSize: 30, fontWeight: '800', color: shop.color, textAlign: 'center' }}>{shop.name}</Text>
+            <Text style={{ textAlign: 'center', color: colors.text, fontWeight: '600' }}>{t.shopLogin}</Text>
+            <Text style={{ textAlign: 'center', color: colors.muted, marginBottom: 24, fontSize: 13 }}>{t.poweredBy}</Text>
+          </>
+        ) : (
+          <>
+            <Text style={{ fontSize: 34, fontWeight: '800', color: colors.primary, textAlign: 'center' }}>{t.appName}</Text>
+            <Text style={{ textAlign: 'center', color: colors.muted, marginBottom: 24 }}>{t.tagline}</Text>
+          </>
+        )}
         <Card>
           <Field label={t.phone} value={phone} onChangeText={setPhone} keyboardType="phone-pad" placeholder="01XXXXXXXXX" autoComplete="tel" />
           <Field label={t.password} value={password} onChangeText={setPassword} secureTextEntry onSubmitEditing={submit} />
@@ -55,7 +65,7 @@ export default function Login() {
             {t.noAccount}
           </Link>
         ) : (
-          <Text style={{ textAlign: 'center', marginTop: 16, color: colors.muted }}>{t.newShopContact}</Text>
+          !shop && <Text style={{ textAlign: 'center', marginTop: 16, color: colors.muted }}>{t.newShopContact}</Text>
         )}
         <DownloadAppLink />
       </View>

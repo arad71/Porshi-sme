@@ -8,7 +8,8 @@ const USER_KEY = 'sme.user';
 interface AuthState {
   user: User | null;
   ready: boolean;
-  login: (phone: string, password: string) => Promise<void>;
+  /** preferShopId: open this shop after login if the account belongs to it (shop-branded login) */
+  login: (phone: string, password: string, preferShopId?: number) => Promise<void>;
   register: (data: Record<string, string>) => Promise<void>;
   logout: () => Promise<void>;
   switchShop: (businessId: number) => Promise<void>;
@@ -62,8 +63,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setUser(res.user);
   };
 
-  const login = async (phone: string, password: string) =>
-    handle(await api.post('/auth/login', { phone, password }));
+  const login = async (phone: string, password: string, preferShopId?: number) => {
+    let res = await api.post<{ access_token: string; user: User }>('/auth/login', { phone, password });
+    const target = res.user.shops?.find((s) => s.id === preferShopId && s.active !== false);
+    if (target && res.user.business.id !== target.id) {
+      await setToken(res.access_token);
+      res = await api.post<{ access_token: string; user: User }>('/auth/switch', { business_id: target.id });
+    }
+    await handle(res);
+  };
   const register = async (data: Record<string, string>) => handle(await api.post('/auth/register', data));
   const switchShop = async (businessId: number) => {
     const res = await api.post<{ access_token: string; user: User }>('/auth/switch', { business_id: businessId });

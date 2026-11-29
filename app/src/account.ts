@@ -3,6 +3,7 @@ import * as Sharing from 'expo-sharing';
 import { Linking, Platform } from 'react-native';
 
 import { API_URL, ApiError, getToken, SITE_URL } from './api';
+import { platformBase } from './public-config';
 
 /** Download the shop's data export (zip). Web: browser download. Phone: share sheet (save to Files/Drive/WhatsApp). */
 export async function downloadExport() {
@@ -27,6 +28,6 @@ export async function downloadExport() {
 }
 
 export function openPrivacy() {
-  if (Platform.OS === 'web') window.open('/privacy.html', '_blank');
+  if (Platform.OS === 'web') window.open(`${platformBase()}/privacy.html`, '_blank');
   else Linking.openURL(`${SITE_URL}/privacy.html`);
 }

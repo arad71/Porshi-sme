@@ -559,7 +559,8 @@ def test_only_platform_admin_creates_shops(monkeypatch):
     from app.config import settings
     monkeypatch.setattr(settings, "allow_self_signup", False)
     pub = TestClient(app)
-    assert pub.get("/api/public/config").json() == {"self_signup": False}
+    pub.__enter__()  # runs start-up (migrations) when this test runs on its own
+    assert pub.get("/api/public/config").json()["self_signup"] is False
     r = pub.post("/api/auth/register", json={"business_name": "X", "name": "X", "phone": "01711000100", "password": "secret123"})
     assert r.status_code == 403
 
@@ -662,3 +663,21 @@ def test_admin_cli(monkeypatch, capsys):
     assert TestClient(app).post("/api/admin/login", json={"phone": "01700000003", "password": "cli-password-1"}).status_code == 200
     assert admin_cli.main(["disable", "01700000003"]) == 0
     assert TestClient(app).post("/api/admin/login", json={"phone": "01700000003", "password": "cli-password-1"}).status_code == 401
+
+
+def test_shop_branded_login_on_shop_address():
+    from app.config import settings
+    settings.main_domain = "dokan.porshi.tech"
+    c = make_client("01711000120")
+    c.put("/api/site", json={"slug": "electric", "color": "red", "custom_domain": "maelectric.com"})
+    shop_id = c.get("/api/auth/me").json()["business"]["id"]
+    pub = TestClient(app)
+    for host in ("electric.dokan.porshi.tech", "www.maelectric.com"):
+        cfg = pub.get("/api/public/config", headers={"host": host}).json()
+        assert cfg["shop"] == {"id": shop_id, "name": "রহিম হার্ডওয়্যার", "color": "#B91C1C"}, host
+        assert cfg["main_domain"] == "dokan.porshi.tech"
+    assert pub.get("/api/public/config", headers={"host": "dokan.porshi.tech"}).json()["shop"] is None
+    assert pub.get("/api/public/config", headers={"host": "nobody.dokan.porshi.tech"}).json()["shop"] is None
+    page = pub.get("/_site/", headers={"host": "electric.dokan.porshi.tech"}).text
+    assert 'href="/app/login"' in page and "দোকানের লগইন" in page
+    assert 'https://dokan.porshi.tech/app/login' in pub.get("/s/electric/").text

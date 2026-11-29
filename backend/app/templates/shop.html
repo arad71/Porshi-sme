@@ -110,7 +110,8 @@
 </main>
 
 <footer>
-  <a href="{{ main }}" rel="noopener">হিসাব খাতা</a> দিয়ে তৈরি
+  <a href="{{ main }}" rel="noopener">হিসাব খাতা</a> দিয়ে তৈরি ·
+  <a href="{{ '/app/login' if base == '' else main + '/app/login' }}" rel="nofollow">দোকানের লগইন</a>
 </footer>
 
 {% if can_order %}

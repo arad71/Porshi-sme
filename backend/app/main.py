@@ -50,6 +50,16 @@ def health():
 
 
 @app.get("/api/public/config")
-def public_config():
-    """What the app should offer before login."""
-    return {"self_signup": settings.allow_self_signup}
+def public_config(request: Request):
+    """What the app should offer before login. When opened on a shop's own address
+    (<slug>.<domain> or the shop's domain), also which shop that is, for a shop-branded login."""
+    from .database import SessionLocal
+    from .sites import COLORS, find_by_host
+
+    shop = None
+    with SessionLocal() as db:
+        site = find_by_host(db, request.headers.get("host", ""))
+        if site and site.enabled and site.business.active:
+            shop = {"id": site.business_id, "name": site.business.name,
+                    "color": COLORS.get(site.color, COLORS["teal"])}
+    return {"self_signup": settings.allow_self_signup, "main_domain": settings.main_domain, "shop": shop}
