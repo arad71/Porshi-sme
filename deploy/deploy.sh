@@ -145,6 +145,18 @@ fi
 say "Building and starting (first build takes several minutes)"
 docker compose up -d --build --remove-orphans
 
+# Caddy reads its config file only when its container starts, and `up -d` doesn't recreate it when just
+# the mounted Caddyfile changed (e.g. after git pull). Recreate it when the file differs from last time.
+# Certificates live in a volume, so this only causes a few seconds' pause.
+if [ "$MODE" = caddy ]; then
+  CADDY_SUM="$(sha256sum deploy/Caddyfile | cut -d' ' -f1)"
+  if [ "$CADDY_SUM" != "$(cat .caddyfile.sha 2>/dev/null || true)" ]; then
+    say "Caddy configuration changed: restarting Caddy"
+    docker compose up -d --force-recreate --no-deps caddy
+    echo "$CADDY_SUM" > .caddyfile.sha
+  fi
+fi
+
 say "Waiting for the API to become healthy"
 for _ in $(seq 1 60); do
   if curl -fsS --max-time 3 "http://127.0.0.1:$PORT/api/health" >/dev/null 2>&1; then OK=1; break; fi
